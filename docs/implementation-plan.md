@@ -456,6 +456,13 @@ remain deferred until evidence justifies them.
   `alembic heads` -> `e5f6a7b8c9d1 (head)`; `git diff --check` -> passed.
   Next: Phase 8 — pilot, hardening and measured scaling (requires live pilot
   deployment and Docker/Postgres benchmarking).
+- 2026-11-27: added Phase 8 hardening/acceptance suite
+  (`apps/api/tests/test_phase8_hardening.py`) exercising the full acceptance
+  scenario (connector -> decision -> correction -> new chat recall -> weekly
+  update edit/approve -> approved ticket -> ledger reconciliation -> cross-tenant
+  isolation + restore drill) and documented deployment/ops in `docs/runbook.md`.
+  Phase 8 checklist items (8.1–8.5) remain open pending live pilot deployment
+  and Docker/Postgres benchmarking.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
