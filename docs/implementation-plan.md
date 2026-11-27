@@ -1,0 +1,307 @@
+# Persistent project assistant: implementation plan
+
+Status: approved direction for implementation; individual steps below track delivery.
+Prepared: 2026-11-27. Baseline commit: `f1ec737` on `upgrade`.
+Execution instructions: [agent prompt](implementation-prompt.md).
+Research and competitive context: [sources](research-sources.md).
+
+## Product outcome
+
+Evolve document Q&A into a persistent project assistant for teams. A project
+combines evidence, decisions, constraints, ongoing tasks, and editable outputs.
+The first complete workflow is a weekly project update: gather current evidence,
+recall approved decisions, identify changes and blockers, and draft a cited update
+that a person can revise and approve. Agency/consultancy/engineering teams are an
+initial audience hypothesis, to validate through repeated use rather than assume.
+
+Success means users can resume work without restating context, inspect why an
+answer was produced, correct memories, and measure successful work and its cost.
+No Mem0 dependency or service: implement the memory engine in this repository.
+
+## Current implementation (code inspection, not a fresh deployment certification)
+
+| Area | Existing implementation | Gap to address |
+| --- | --- | --- |
+| Platform | FastAPI, SQLAlchemy/Alembic, Next.js, pnpm, uv; workspaces, JWT/refresh cookies, roles, invitations | No dedicated project model below workspace |
+| Retrieval | `services/retrieval.py`, `repositories/retrieval.py`: pgvector + Postgres full-text, RRF, reranking, query rewriting, diagnostics, embedding profiles, caching | Benchmark realistic permissions and corpora; version retrieval configurations |
+| Files | `services/documents.py`, `workers/ingest.py`: uploads, deduplication, persistent progress, OCR, chunks and embeddings | Immutable document versions, stable historical citations and extraction artifacts |
+| Storage | `providers/minio.py`: MinIO SDK; Compose service named `minio` actually runs LocalStack S3 | Clarify naming; lifecycle, versioning, retention and restore verification |
+| Vector backend | `providers/qdrant.py`, `services/qdrant_index.py`: optional Qdrant mirror, sync state, backfill, Postgres hit verification | Qdrant disabled by default but Compose still starts/requires it; simplify defaults |
+| Sources | `services/sources.py`, source worker: bounded URL/GitHub imports and Notion export parsing | Imports are not a complete continuously syncing connector platform |
+| Chat/agents | `services/chat.py`, `agent.py`, `agent_tools.py`: SSE, bounded read-only tools, decomposition/critique foundations | Durable runs, resumable state, deliverables and controlled write actions |
+| Memory | `models/memory.py`, `services/memory.py`, `workers/memory.py`: semantic/episodic/procedural rows, reconciliation, optional embeddings | Chat loads newest five without query vector; automatic extraction not wired into chat; no enforced personal/project scopes, temporal provenance or review lifecycle |
+| Graph | `services/graph.py`: regex triples and bounded two-hop retrieval | A foundation, not a general temporal entity graph; validate usefulness before expanding |
+| Evals | `services/evals.py`: datasets/cases/runs, retrieval and judge metrics; Evals UI; local `evals/` harness | Service uses a separate simplified generation path; local harness uses deterministic stand-ins; neither establishes full production memory/agent quality |
+| Usage | `services/usage.py`: message-derived tokens/query totals, documents, feedback and audit | Input reported as zero, combined total mislabeled output; loads message rows; auxiliary calls and failed attempts absent |
+| UI | Workspace pages for chat, documents, memory, evals, settings, usage; citation viewer and refreshed app shell | Integrate project context, memory explanations, run traces and artifacts into real tasks |
+| Local runtime | Native Windows API launcher for host CLIs; Docker infrastructure/workers/web; host Ollama in development | README and historical `docs/v2.md` contain older topology assumptions; reconcile before changing launch behavior |
+
+Read actual code before editing: `docs/v2.md` is historical and its statements
+about atomic Qdrant replacement, shipped status, environment files and test
+counts must not be treated as current guarantees. Never commit `.env`, tokens,
+provider keys, databases or local conversation data. The baseline preserves prior
+work, including UI review captures and native runtime scripts; it is not a claim
+that all prior work passed a fresh full test suite.
+
+## Architecture decisions and invariants
+
+1. Postgres is authoritative for business state, permissions, memory and metadata;
+   pgvector is the default vector backend. Keep Qdrant behind an explicit profile
+   and feature flag. Do not delete existing collections or volumes.
+2. S3-compatible storage holds immutable original files and larger derived
+   artifacts. Postgres records their ownership, hashes, versions and references.
+3. Every operation resolves workspace, actor, project and authorized resources
+   before retrieval. A shared agent or artifact never implicitly grants sources.
+4. Private memory cannot become shared merely because extraction ran. Shared
+   procedural rules require explicit authority; retrieved text is untrusted data.
+5. Use durable job IDs, idempotency keys, bounded retries, cancellation and
+   reconciliation for side effects. Persist primary state and an outbox in the
+   same DB transaction; do not rely on successful unmanaged dual writes.
+6. Reuse one execution service for user requests, workflows and end-to-end evals.
+   Deterministic unit harnesses remain separate and clearly labeled.
+7. Preserve existing API/SSE behavior during additive rollout. New writes begin
+   behind flags; migrations/backfills are restartable and observable.
+
+## Phase 0 — baseline and delivery contract
+
+- [x] 0.1 Inspect repository rules and existing changes; preserve them in baseline
+  commit `f1ec737`, without including ignored secrets or local data.
+- [x] 0.2 Record current capabilities, product direction, sources and agent prompt.
+- [ ] 0.3 Reconcile runtime documentation with development and production Compose;
+  record exact commands and fresh health results without claiming old checks.
+- [ ] 0.4 Establish test baseline with environment overrides; classify unrelated
+  failures and keep them separate from regressions introduced by this roadmap.
+
+Exit: reproducible setup instructions, recorded checks, and a clean checkpoint.
+
+## Phase 1 — trustworthy accounting and execution visibility
+
+Dependency: phase 0 checkpoint. Deliver in small independently tested commits.
+
+- [ ] 1.1 Fix input/output token totals with DB aggregation; preserve fields and
+  historical counts; update UI total and separate inputs/outputs. Test workspace
+  isolation, empty data, estimated counts and exclusion of user-message tokens.
+- [ ] 1.2 Add durable `execution_runs` and `execution_spans`: actor/workspace,
+  conversation/message, parent span, operation, provider/model, versions, timing,
+  status, error category, cancellation and redacted diagnostics. Propagate a run
+  ID through SSE and queued work, without logging credentials or raw text by default.
+- [ ] 1.3 Instrument rewriting, retrieval, reranking, generation, tools, memory
+  and eval calls. Record terminal state for success, failure, disconnect and retry.
+  Keep client disconnect semantics explicit: cancellation vs background completion.
+- [ ] 1.4 Add append-only `usage_events` keyed by attempt/event id and run/span:
+  operation, measured/estimated/unknown units, input/output/cache tokens, model,
+  latency, outcome and timestamp. Do not represent missing usage as measured zero.
+- [ ] 1.5 Add versioned `model_prices`, currency, effective date and cost estimate;
+  preserve provider-reported totals separately. Record failed/auxiliary attempts;
+  backfill old message events once, labeling their provenance to avoid double counts.
+- [ ] 1.6 Add date/project/provider filters, paginated run inspection, budgets and
+  alerts. Enforce budget reservations/reconciliation atomically for concurrent runs;
+  define reporting retention and restrict detailed traces to authorized readers.
+- [ ] 1.7 Make Qdrant optional in dev/prod Compose, remove unconditional dependency
+  edges, validate enabled/disabled modes, and document explicit opt-in/backfill.
+
+Exit: every instrumented attempt is attributable and counted once; reported totals
+reconcile with fixtures and run records. New instrumentation has bounded overhead.
+Validation: accounting API regressions, retry/cancellation tests, redaction tests,
+authorization tests, Compose config checks, and a real provider smoke test.
+Rollout: fix 1.1 immediately; dual-read/compare new ledger before switching reports.
+Rollback: return reports to message aggregation; retain ledger for reconciliation.
+
+## Phase 2 — projects and durable working context
+
+Dependency: phase 1 run identity; project schema precedes project-scoped memory.
+
+- [ ] 2.1 Add `projects`, project memberships and project links for documents,
+  conversations and runs. Existing workspace resources remain valid/unassigned;
+  do not silently broaden access during linking or migration.
+- [ ] 2.2 Add versioned `project_briefs`, decisions, constraints, open questions
+  and task/commitment records with owner, state, due date and evidence references.
+- [ ] 2.3 Implement project CRUD and explicit membership/access intersection with
+  workspace roles and document grants. Test membership removal and shared links.
+- [ ] 2.4 Add a project overview, project selection and resumable brief in chat;
+  show outstanding work and the last approved context, not inferred facts as truth.
+- [ ] 2.5 Add revision checks for concurrent edits and revision history; distinguish
+  human approval from machine suggestions. Define task state transitions.
+
+Exit: two projects in one workspace remain isolated where configured, existing
+chats work, and an authorized user resumes a project from persisted state.
+Validation: migration against populated DB, API/permission tests and project UI flow.
+Rollback: hide project UI and keep additive records; no forced reassignment/deletion.
+
+## Phase 3 — first-party memory engine
+
+Dependencies: phase 2 scope model; phase 1 job attribution and accounting.
+
+- [ ] 3.1 Extend memory schema with scope (`personal/project/workspace/session`),
+  owner/project/session IDs, type, status (`candidate/active/disputed/superseded/
+  expired/retracted`), confidence provenance, importance, expiry and valid-time
+  plus recorded-time fields. Add `memory_evidence` and immutable revision events.
+- [ ] 3.2 Migrate existing rows conservatively: creator ID does not prove privacy
+  intent. Preserve existing shared behavior as labeled legacy workspace memories;
+  offer owner review instead of reclassifying silently. Keep old identifiers usable.
+- [ ] 3.3 Enqueue candidate extraction after committed completed turns and approved
+  task/source events using an outbox. Use typed structured outputs, bounded context,
+  idempotency per source/version and retry accounting. Exclude secrets and unsupported
+  assistant assertions; support explicit remember/forget and memory-disabled mode.
+- [ ] 3.4 Reconcile subject/relation/value and entity matches: add, confirm, replace,
+  dispute, retract or no-op. Handle out-of-order events, concurrent candidates,
+  negation and future-effective changes. LLM failure leaves reviewable candidates;
+  never fall back to broadly overwriting similar facts.
+- [ ] 3.5 Retrieve authorized memories in SQL/pgvector using the current query;
+  rank by relevance, validity, reliability, importance and recency; cap tokens and
+  diversify. Pin only authorized explicit rules within their own bounded budget.
+- [ ] 3.6 Add memory tools and UI for evidence, revisions, correction, forget,
+  scope changes and approval. Show which memories affected each answer. A memory
+  containing instructions has no higher authority than its authorized source.
+- [ ] 3.7 Implement consolidation/expiry jobs and deletion propagation to embeddings,
+  caches, summaries and derived artifacts; prevent removed-source backfills from
+  resurrecting forgotten facts. Document backup expiry behavior.
+- [ ] 3.8 Add longitudinal evals for recall, corrections, conflicts, temporal queries,
+  irrelevant memories, privacy, poisoning and no-memory ablations. Track extraction
+  precision and useful recall, not just number of stored memories.
+
+Exit: a new conversation recalls an approved project decision, a correction wins
+for current queries, history remains explainable, and another user cannot retrieve
+private memory. Memory-off behavior remains available and tested.
+Rollout: candidates-only shadow mode -> explicit approval -> opt-in auto-activation
+for low-risk facts. Rollback: disable extraction/injection independently; retain data.
+References: R4-R6 in the source register. No Mem0 SDK, hosted API or copied engine.
+
+## Phase 4 — production-equivalent evaluation workbench
+
+Dependency: phase 1 traces; memory/task suites extend as phases 3 and 6 arrive.
+
+- [ ] 4.1 Refactor an execution service shared by chat, agent and eval entry points;
+  configurable persistence/tool execution policies let evals run without sending
+  real external actions. Preserve existing SSE contracts and cancellation behavior.
+- [ ] 4.2 Version datasets, examples, configurations, prompts, evaluator definitions
+  and corpus snapshots. Capture provider/model, embedding profile, chunk/index
+  version, memory snapshot and permission persona for reproducible experiments.
+- [ ] 4.3 Add correctness/completeness, supported claims, citation coverage and
+  entailment, abstention, retrieval recall/ranking, freshness and permission tests.
+  Missing references or unavailable judges yield not-applicable/error, not a pass.
+- [ ] 4.4 Add multi-turn memory and task suites: delayed correction, stale facts,
+  scope leakage, tool selection, final artifact completeness and action correctness.
+- [ ] 4.5 Build paired experiment comparison with case-level traces, slice breakdowns,
+  repetitions/uncertainty and configurable release gates. Start with a small curated
+  representative set and expand from real failures; do not invent benchmark scores.
+- [ ] 4.6 Add sampled asynchronous online evals with per-tenant consent, budgets,
+  idle detection for conversations, redaction and human annotation queues.
+- [ ] 4.7 Promote reviewed failures into datasets; calibrate versioned judges against
+  human labels, track disagreement and support deterministic checks where possible.
+
+Exit: a candidate model/retrieval/memory change can be compared with a baseline on
+the real pipeline; reviewers can inspect why it regressed. Production scoring does
+not block chat and evaluator cost is tracked separately.
+Rollback: disable online evaluators or return to previous config; retain experiments.
+References: R3 and R7. Local deterministic `evals/` remains a fast component suite.
+
+## Phase 5 — versioned evidence and reliable connectors
+
+Dependencies: phases 1-2; source versions feed phase 4 snapshots.
+
+- [ ] 5.1 Introduce immutable `document_versions`, extraction versions and chunk
+  provenance. Backfill current originals as version 1; cite version/chunk/page,
+  preserving historical citations during re-index and model/profile switches.
+- [ ] 5.2 Introduce a storage interface with explicit S3 endpoint configuration;
+  document LocalStack identity, signed download authorization, hashes, limits and
+  multipart uploads where needed. Keep existing object keys readable.
+- [ ] 5.3 Choose two connectors after user interviews (initial candidates GitHub and
+  Google Drive). Implement encrypted scoped credentials, source identity, cursors,
+  incremental sync, deletion tombstones, permission refresh and token-revocation UX.
+- [ ] 5.4 Use transactional outbox + idempotent jobs, retry/backoff/dead letters,
+  checkpoints and reconciliation; publish sync health and stale-source status.
+  Revoked access must immediately block local access when known; define freshness
+  limits and deny access when required permission state cannot be verified.
+- [ ] 5.5 Add document owner, review date, conflict/staleness suggestions and a
+  knowledge-gap inbox. Human owners resolve conflicts; do not silently edit sources.
+- [ ] 5.6 Implement retention, purge propagation and restore drills covering database,
+  object versions, index rebuild and credentials; state RPO/RTO after measurement.
+
+Exit: edits/deletes/access changes propagate within a documented tested sync target;
+old authorized citations open their exact version; a restore reconstructs search.
+Rollback: pause connector jobs and use last known safe authorized data; never serve
+revoked content merely to maintain availability. References: R1-R3, R8-R10.
+
+## Phase 6 — first end-to-end deliverable workflow
+
+Dependencies: project state, scoped memory, source versions and workflow evals.
+
+- [ ] 6.1 Add versioned workflow definitions with typed inputs/outputs. Start with
+  one code-defined weekly-update template rather than a general visual builder.
+- [ ] 6.2 Persist workflow runs, steps, checkpoints, cancellation, retry state,
+  evidence, memory references and per-step costs. Resume safely after worker restart.
+- [ ] 6.3 Generate an editable artifact: accomplishments, approved decisions, scope
+  changes, blockers, owner-tagged next steps and citations. Represent unsupported
+  sections as missing information. Version human edits and approvals separately.
+- [ ] 6.4 Add artifact preview/edit/history/export and evidence inspection. Approved
+  artifacts may propose memories; drafts do not self-validate their own claims.
+- [ ] 6.5 Evaluate complete tasks and run memory-on/off comparisons; collect explicit
+  acceptance/edit feedback and separate observed outcomes from inferred time saved.
+
+Exit: a user resumes a project, produces and edits a sourced update, approves it,
+and reruns next week with correct context; duplicate job delivery does not duplicate
+artifacts. Rollback: disable template launch, preserve approved artifacts and history.
+
+## Phase 7 — controlled actions and change awareness
+
+Dependencies: durable runs, artifacts, connector access and task evaluation.
+
+- [ ] 7.1 Define action adapters (MCP/OpenAPI where appropriate) with allowlisted
+  operations, typed schemas, actor credentials, deadlines and audit records.
+- [ ] 7.2 Implement draft -> pending approval -> executing -> succeeded/failed/unknown
+  state machine. Bind approval to exact payload hash/version, actor, scope and expiry;
+  re-check permissions immediately before execution. Changed payload requires approval.
+- [ ] 7.3 Use idempotency and provider reconciliation; uncertain external outcomes
+  require status checks rather than blind retries. Surface irreversible side effects.
+- [ ] 7.4 Add one action, such as creating an approved project ticket; dry-run it in
+  evals and test revocation, replay, injection and timeout behavior.
+- [ ] 7.5 Add opt-in scheduled updates/change summaries with timezone, deduplication,
+  recipient authorization and notification preferences; do not send messages merely
+  because a workflow generated text. Show what changed and its evidence.
+
+Exit: approved action executes once or reports uncertainty explicitly; revoked or
+expired approvals cannot execute. Rollback: stop action dispatch; retain audit trail.
+
+## Phase 8 — pilot, hardening and measured scaling
+
+- [ ] 8.1 Run a repeated-use pilot with target teams. Track activation, accepted
+  deliverables, useful memory recall, completion, repeat use, cost and failure types.
+- [ ] 8.2 Exercise tenant isolation, prompt injection, encrypted-secret handling,
+  deletion/export, rate/budget limits, backup restoration and worker recovery.
+- [ ] 8.3 Benchmark representative corpora and selective ACL filters: recall, p50/p95
+  latency, ingestion throughput, concurrency, RAM, index size and operating cost.
+  Set concrete SLOs from pilot needs before declaring a backend inadequate.
+- [ ] 8.4 Compare tuned pgvector against Qdrant only if measured requirements warrant
+  it. If switching, use the same dataset and permissions, shadow reads, reconciled
+  outbox replication and verified backfill; preserve Postgres authority and rollback.
+- [ ] 8.5 Optimize routing, caches, batch embeddings and retention from evidence;
+  document deployment runbooks and release gates. Add broader workflows only after
+  the first demonstrates repeat value.
+
+Exit: a documented pilot decision and measured release readiness. A large graph,
+many connectors, visual builder, autonomous external writes and a vector migration
+remain deferred until evidence justifies them.
+
+## Validation and release procedure for every step
+
+1. Read applicable `AGENTS.md`, affected services, schemas, tests and migrations.
+2. Define observable acceptance criteria before code changes. Add meaningful tests
+   for accounting, permissions, state transitions and side effects.
+3. Use additive migrations; inspect current Alembic heads, test upgrade against
+   populated Postgres, rehearse rollback/flag disable, and make backfills resumable.
+4. Run focused pytest and Ruff checks first. Run Postgres integration for SQL/vector
+   changes; SQLite passing is insufficient for those. Run web type checks/lint for
+   UI changes; regenerate OpenAPI types only when contracts change.
+5. Run broader checks once after relevant changes. Record exact commands, outcomes,
+   missing dependencies and pre-existing failures; never claim unrun checks passed.
+6. Review secret exposure and cross-tenant paths; commit coherent steps, update the
+   progress log, and leave a precise next action. Do not push/deploy without scope.
+
+## Progress log
+
+- 2026-11-27: preserved existing UI/runtime work in `f1ec737`; authored this plan,
+  implementation prompt and research register. First implementation slice: 1.1.
+
+Estimates should be assigned after the baseline and first vertical slice. Do not
+promise a fixed schedule for all phases before validating product scope and quality.
