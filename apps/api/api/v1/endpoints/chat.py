@@ -47,6 +47,7 @@ async def chat(
             payload.conversation_id,
             request.is_disconnected,
             model=payload.model,
+            project_id=payload.project_id,
         ):
             yield _sse(event)
 
@@ -77,6 +78,7 @@ async def chat_complete(
         payload.provider,
         payload.conversation_id,
         model=payload.model,
+        project_id=payload.project_id,
     )
 
 

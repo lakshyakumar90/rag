@@ -35,6 +35,7 @@ import {
   api,
   type Conversation,
 } from "../../../../lib/api/client";
+import { projectsApi } from "../../../../lib/api/projects";
 import { ApiError } from "../../../../lib/auth-client";
 import type { ChatEvent } from "../../../../lib/chat-stream";
 import { streamChat } from "../../../../lib/chat-stream";
@@ -88,6 +89,20 @@ export default function ChatPage() {
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
   const [selectionReady, setSelectionReady] = useState(false);
+  const [projectId, setProjectId] = useState<string>(
+    () => searchParams.get("project") ?? "",
+  );
+
+  const projectsQuery = useQuery({
+    queryKey: ["projects", workspaceId],
+    queryFn: () => projectsApi.list(workspaceId),
+  });
+
+  const projectOverview = useQuery({
+    queryKey: ["project-overview", workspaceId, projectId],
+    queryFn: () => projectsApi.overview(workspaceId, projectId),
+    enabled: Boolean(projectId),
+  });
   const [streaming, setStreaming] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const busy = streaming || regenerating;
@@ -426,6 +441,7 @@ export default function ChatPage() {
           conversation_id: conversation,
           provider: provider || undefined,
           model: provider && model.trim() ? model.trim() : undefined,
+          project_id: projectId || undefined,
         },
         onEvent,
         controller.signal,
@@ -557,20 +573,55 @@ export default function ChatPage() {
       </aside>
 
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center border-b border-border px-4 py-2 lg:hidden">
-          <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-            <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>
-              <History size={14} /> Conversations
-            </Button>
-            <DialogContent side="bottom" className="overflow-y-auto overscroll-contain p-4">
-              <DialogTitle>Conversations</DialogTitle>
-              <DialogDescription className="mb-3 text-[12px] text-muted-foreground">
-                Pick a thread or start a new one.
-              </DialogDescription>
-              {conversationList}
-            </DialogContent>
-          </Dialog>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+          <div className="flex items-center gap-2 lg:hidden">
+            <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+              <Button variant="outline" size="sm" onClick={() => setHistoryOpen(true)}>
+                <History size={14} /> Conversations
+              </Button>
+              <DialogContent side="bottom" className="overflow-y-auto overscroll-contain p-4">
+                <DialogTitle>Conversations</DialogTitle>
+                <DialogDescription className="mb-3 text-[12px] text-muted-foreground">
+                  Pick a thread or start a new one.
+                </DialogDescription>
+                {conversationList}
+              </DialogContent>
+            </Dialog>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="chat-project-select" className="text-[11px] font-medium text-muted-foreground">
+              Project
+            </label>
+            <select
+              id="chat-project-select"
+              className="h-8 rounded-md border border-border bg-background px-2 text-[12px]"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+            >
+              <option value="">All workspace documents</option>
+              {projectsQuery.data?.map((proj) => (
+                <option key={proj.id} value={proj.id}>
+                  {proj.name}
+                </option>
+              ))}
+            </select>
+            {projectOverview.data ? (
+              <span className="text-[11px] text-muted-foreground">
+                {projectOverview.data.tasks.filter((t) => t.state !== "done" && t.state !== "cancelled").length} open tasks
+              </span>
+            ) : null}
+          </div>
         </div>
+        {projectOverview.data?.approved_brief ? (
+          <div className="border-b border-border bg-muted/40 px-4 py-2 text-[12px]">
+            <span className="font-medium text-foreground">
+              Approved Brief (v{projectOverview.data.approved_brief.version}):
+            </span>{" "}
+            <span className="text-muted-foreground">
+              {projectOverview.data.approved_brief.summary}
+            </span>
+          </div>
+        ) : null}
 
         <div
           ref={scrollRef}

@@ -223,6 +223,28 @@ class ChatService:
         )
         return provider_name, model or _model_name(provider_name)
 
+    async def _project_scope(
+        self,
+        session,
+        context: WorkspaceContext,
+        project_id: uuid.UUID | None,
+        document_ids: list[uuid.UUID] | None,
+    ) -> tuple[list[uuid.UUID] | None, str]:
+        if project_id is None or session is None:
+            return document_ids, ""
+        from services.projects import ProjectService
+
+        proj_svc = ProjectService(session)
+        scoped_docs = await proj_svc.visible_project_document_ids(
+            context, project_id, document_ids
+        )
+        # Never fall back to workspace-wide search when a project has zero visible docs.
+        effective_docs = scoped_docs if scoped_docs else [uuid.UUID(int=0)]
+        project_block = await proj_svc.build_approved_context_block(
+            context, project_id
+        )
+        return effective_docs, project_block
+
     async def answer(
         self,
         context: WorkspaceContext,
@@ -232,6 +254,7 @@ class ChatService:
         provider_name: str | None = None,
         conversation_id: uuid.UUID | None = None,
         model: str | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> ChatResponse:
         settings = get_settings()
 
@@ -249,12 +272,27 @@ class ChatService:
         )
 
         session = getattr(self._retrieval, "_session", None)
+        effective_project_id = project_id or (
+            getattr(conversation, "project_id", None)
+            if conversation is not None
+            else None
+        )
+        scoped_document_ids, project_block = await self._project_scope(
+            session, context, effective_project_id, document_ids
+        )
+        if (
+            conversation is not None
+            and effective_project_id is not None
+            and getattr(conversation, "project_id", None) is None
+        ):
+            conversation.project_id = effective_project_id
         exec_svc = ExecutionService(session) if session is not None else None
         run = (
             await exec_svc.start_run(
                 operation="chat.complete",
                 workspace_id=context.workspace.id,
                 actor_user_id=context.user.id,
+                project_id=effective_project_id,
                 conversation_id=conversation_id,
                 provider=provider_name,
                 model=model,
@@ -289,11 +327,17 @@ class ChatService:
             if exec_svc is not None and run is not None:
                 async with exec_svc.span(run_id=run.id, operation="retrieve"):
                     search = await self._retrieval.search(
-                        context, effective_query, top_k=top_k, document_ids=document_ids
+                        context,
+                        effective_query,
+                        top_k=top_k,
+                        document_ids=scoped_document_ids,
                     )
             else:
                 search = await self._retrieval.search(
-                    context, effective_query, top_k=top_k, document_ids=document_ids
+                    context,
+                    effective_query,
+                    top_k=top_k,
+                    document_ids=scoped_document_ids,
                 )
             sources_refs = [
                 self._source_ref(item, number)
@@ -320,11 +364,11 @@ class ChatService:
                             memory_block = await self._memory_block(context)
                     else:
                         memory_block = await self._memory_block(context)
-                    sys_prompt = (
-                        f"{SYSTEM_PROMPT}\n\n{memory_block}"
-                        if memory_block
-                        else SYSTEM_PROMPT
-                    )
+                    sys_prompt = SYSTEM_PROMPT
+                    if project_block:
+                        sys_prompt = f"{sys_prompt}\n\n{project_block}"
+                    if memory_block:
+                        sys_prompt = f"{sys_prompt}\n\n{memory_block}"
                     messages = [ChatMessage(role="system", content=sys_prompt)]
                     if conversation is not None:
                         assert conversations is not None
@@ -583,6 +627,7 @@ class ChatService:
         conversation_id: uuid.UUID | None = None,
         is_disconnected: Callable[[], Awaitable[bool]] | None = None,
         model: str | None = None,
+        project_id: uuid.UUID | None = None,
     ) -> AsyncIterator[dict]:
         """Yield normalized SSE events, persisting the answer even on disconnect."""
         settings = get_settings()
@@ -626,12 +671,27 @@ class ChatService:
         )
 
         session = getattr(self._retrieval, "_session", None)
+        effective_project_id = project_id or (
+            getattr(conversation, "project_id", None)
+            if conversation is not None
+            else None
+        )
+        scoped_document_ids, project_block = await self._project_scope(
+            session, context, effective_project_id, document_ids
+        )
+        if (
+            conversation is not None
+            and effective_project_id is not None
+            and getattr(conversation, "project_id", None) is None
+        ):
+            conversation.project_id = effective_project_id
         exec_svc = ExecutionService(session) if session is not None else None
         run = (
             await exec_svc.start_run(
                 operation="chat.stream",
                 workspace_id=context.workspace.id,
                 actor_user_id=context.user.id,
+                project_id=effective_project_id,
                 conversation_id=conversation_id,
                 provider=provider_name,
                 model=model,
@@ -669,11 +729,17 @@ class ChatService:
             if exec_svc is not None and run is not None:
                 async with exec_svc.span(run_id=run.id, operation="retrieve"):
                     search = await self._retrieval.search(
-                        context, effective_query, top_k=top_k, document_ids=document_ids
+                        context,
+                        effective_query,
+                        top_k=top_k,
+                        document_ids=scoped_document_ids,
                     )
             else:
                 search = await self._retrieval.search(
-                    context, effective_query, top_k=top_k, document_ids=document_ids
+                    context,
+                    effective_query,
+                    top_k=top_k,
+                    document_ids=scoped_document_ids,
                 )
             sources = [
                 self._source_ref(item, number)
@@ -772,9 +838,11 @@ class ChatService:
                     memory_block = await self._memory_block(context)
             else:
                 memory_block = await self._memory_block(context)
-            sys_prompt = (
-                f"{SYSTEM_PROMPT}\n\n{memory_block}" if memory_block else SYSTEM_PROMPT
-            )
+            sys_prompt = SYSTEM_PROMPT
+            if project_block:
+                sys_prompt = f"{sys_prompt}\n\n{project_block}"
+            if memory_block:
+                sys_prompt = f"{sys_prompt}\n\n{memory_block}"
             messages = [ChatMessage(role="system", content=sys_prompt)]
             if conversation is not None and conversations is not None:
                 for item in conversations.truncate_history(history):

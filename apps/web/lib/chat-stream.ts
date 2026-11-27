@@ -61,6 +61,7 @@ export async function streamChat(
     document_ids?: string[];
     provider?: string;
     model?: string;
+    project_id?: string;
   },
   onEvent: (event: ChatEvent) => void,
   signal?: AbortSignal,

@@ -111,16 +111,16 @@ Rollback: return reports to message aggregation; retain ledger for reconciliatio
 
 Dependency: phase 1 run identity; project schema precedes project-scoped memory.
 
-- [ ] 2.1 Add `projects`, project memberships and project links for documents,
+- [x] 2.1 Add `projects`, project memberships and project links for documents,
   conversations and runs. Existing workspace resources remain valid/unassigned;
   do not silently broaden access during linking or migration.
-- [ ] 2.2 Add versioned `project_briefs`, decisions, constraints, open questions
+- [x] 2.2 Add versioned `project_briefs`, decisions, constraints, open questions
   and task/commitment records with owner, state, due date and evidence references.
-- [ ] 2.3 Implement project CRUD and explicit membership/access intersection with
+- [x] 2.3 Implement project CRUD and explicit membership/access intersection with
   workspace roles and document grants. Test membership removal and shared links.
-- [ ] 2.4 Add a project overview, project selection and resumable brief in chat;
+- [x] 2.4 Add a project overview, project selection and resumable brief in chat;
   show outstanding work and the last approved context, not inferred facts as truth.
-- [ ] 2.5 Add revision checks for concurrent edits and revision history; distinguish
+- [x] 2.5 Add revision checks for concurrent edits and revision history; distinguish
   human approval from machine suggestions. Define task state transitions.
 
 Exit: two projects in one workspace remain isolated where configured, existing
@@ -382,6 +382,22 @@ remain deferred until evidence justifies them.
   `alembic heads` -> `e5f6a7b8c9d0 (head)`.
   Next: Phase 2 — projects and durable working context (2.1 `projects`, project
   memberships, and project links).
+- 2026-11-27: implemented Phase 2 (2.1–2.5). Added `Project`,
+  `ProjectMembership`, `ProjectBrief`, `ProjectDecision`, `ProjectTask`, and
+  `ProjectRevision` (`models/project.py`), nullable `project_id` links on
+  `documents` and `conversations`, and migration `f6a7b8c9d0e1`. Added
+  `ProjectService` (`services/projects.py`) enforcing workspace + project
+  membership intersection, `DocumentAccessService` intersection without broadening
+  grants, `expected_version` optimistic concurrency (`VersionConflictError`),
+  task state machine (`InvalidStateTransitionError`), and human-approved context
+  injection in `ChatService`. Added endpoints in `api/v1/endpoints/projects.py`
+  and UI in `apps/web/app/workspaces/[workspaceId]/projects/page.tsx` plus
+  project selection and approved-brief banner in `chat/page.tsx`.
+  Verification: `pytest apps/api/tests/test_projects.py apps/api/tests/test_execution_runs.py apps/api/tests/test_accounting.py -q`
+  -> 15 passed; `ruff check` on all Phase 2 files -> passed;
+  `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed;
+  `alembic heads` -> `f6a7b8c9d0e1 (head)`; `git diff --check` -> passed.
+  Next: Phase 3 — first-party memory engine (3.1 scope/status/temporal schema).
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

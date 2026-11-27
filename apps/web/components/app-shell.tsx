@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronDown,
   FileText,
+  FolderKanban,
   LayoutGrid,
   MessageSquare,
   Moon,
@@ -47,6 +48,7 @@ import {
 } from "./ui/select";
 
 const NAV = [
+  { href: "projects", label: "Projects", icon: FolderKanban, group: "Workspace" },
   { href: "documents", label: "Documents", icon: FileText, group: "Workspace" },
   { href: "chat", label: "Chat", icon: MessageSquare, group: "Workspace" },
   { href: "evals", label: "Evals", icon: CheckCircle2, group: "Insights" },

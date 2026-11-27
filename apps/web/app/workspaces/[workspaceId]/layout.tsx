@@ -9,6 +9,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   const segment = pathname.split("/").pop() ?? "documents";
   const titles: Record<string, string> = {
+    projects: "Projects",
     documents: "Documents",
     chat: "Chat",
     members: "Members",

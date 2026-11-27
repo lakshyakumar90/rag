@@ -14,6 +14,7 @@ class ChatRequest(BaseModel):
     model: str | None = Field(default=None, max_length=160, pattern=r"^[\w./:+#-]+$")
     provider: str | None = Field(default=None, max_length=50)
     conversation_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
 
 
 class SourceRef(BaseModel):

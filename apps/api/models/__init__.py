@@ -17,6 +17,14 @@ from models.invitation import Invitation
 from models.membership import Membership
 from models.memory import WorkspaceMemory
 from models.production import AuditLog, MessageFeedback
+from models.project import (
+    Project,
+    ProjectBrief,
+    ProjectDecision,
+    ProjectMembership,
+    ProjectRevision,
+    ProjectTask,
+)
 from models.provider_config import ProviderConfig
 from models.qdrant import QdrantSyncState
 from models.refresh_token import RefreshToken
@@ -50,6 +58,12 @@ __all__ = [
     "Message",
     "MessageFeedback",
     "ModelPrice",
+    "Project",
+    "ProjectBrief",
+    "ProjectDecision",
+    "ProjectMembership",
+    "ProjectRevision",
+    "ProjectTask",
     "ProviderConfig",
     "QdrantSyncState",
     "QueryCacheEntry",

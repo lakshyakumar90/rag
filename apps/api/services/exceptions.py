@@ -94,6 +94,36 @@ class BudgetExceededError(DomainError):
     message = "Workspace monthly budget limit has been reached"
 
 
+class ProjectNotFoundError(DomainError):
+    status_code = 404
+    code = "PROJECT_NOT_FOUND"
+    message = "Project not found"
+
+
+class ProjectAccessDeniedError(DomainError):
+    status_code = 403
+    code = "PROJECT_ACCESS_DENIED"
+    message = "You do not have access to this project"
+
+
+class ProjectSlugExistsError(DomainError):
+    status_code = 409
+    code = "PROJECT_SLUG_EXISTS"
+    message = "A project with this slug already exists in the workspace"
+
+
+class VersionConflictError(DomainError):
+    status_code = 409
+    code = "VERSION_CONFLICT"
+    message = "Resource was modified concurrently; reload and retry"
+
+
+class InvalidStateTransitionError(DomainError):
+    status_code = 400
+    code = "INVALID_STATE_TRANSITION"
+    message = "Requested state transition is not allowed"
+
+
 class FileTooLargeError(DomainError):
     status_code = 413
     code = "FILE_TOO_LARGE"
