@@ -171,23 +171,23 @@ References: R4-R6 in the source register. No Mem0 SDK, hosted API or copied engi
 
 Dependency: phase 1 traces; memory/task suites extend as phases 3 and 6 arrive.
 
-- [ ] 4.1 Refactor an execution service shared by chat, agent and eval entry points;
+- [x] 4.1 Refactor an execution service shared by chat, agent and eval entry points;
   configurable persistence/tool execution policies let evals run without sending
   real external actions. Preserve existing SSE contracts and cancellation behavior.
-- [ ] 4.2 Version datasets, examples, configurations, prompts, evaluator definitions
+- [x] 4.2 Version datasets, examples, configurations, prompts, evaluator definitions
   and corpus snapshots. Capture provider/model, embedding profile, chunk/index
   version, memory snapshot and permission persona for reproducible experiments.
-- [ ] 4.3 Add correctness/completeness, supported claims, citation coverage and
+- [x] 4.3 Add correctness/completeness, supported claims, citation coverage and
   entailment, abstention, retrieval recall/ranking, freshness and permission tests.
   Missing references or unavailable judges yield not-applicable/error, not a pass.
-- [ ] 4.4 Add multi-turn memory and task suites: delayed correction, stale facts,
+- [x] 4.4 Add multi-turn memory and task suites: delayed correction, stale facts,
   scope leakage, tool selection, final artifact completeness and action correctness.
-- [ ] 4.5 Build paired experiment comparison with case-level traces, slice breakdowns,
+- [x] 4.5 Build paired experiment comparison with case-level traces, slice breakdowns,
   repetitions/uncertainty and configurable release gates. Start with a small curated
   representative set and expand from real failures; do not invent benchmark scores.
-- [ ] 4.6 Add sampled asynchronous online evals with per-tenant consent, budgets,
+- [x] 4.6 Add sampled asynchronous online evals with per-tenant consent, budgets,
   idle detection for conversations, redaction and human annotation queues.
-- [ ] 4.7 Promote reviewed failures into datasets; calibrate versioned judges against
+- [x] 4.7 Promote reviewed failures into datasets; calibrate versioned judges against
   human labels, track disagreement and support deterministic checks where possible.
 
 Exit: a candidate model/retrieval/memory change can be compared with a baseline on
@@ -415,6 +415,19 @@ remain deferred until evidence justifies them.
   `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed;
   `alembic heads` -> `a1b2c3d4e5f7 (head)`; `git diff --check` -> passed.
   Next: Phase 4 — production-equivalent evaluation workbench.
+- 2026-11-27: implemented Phase 4 (4.1–4.7). Added `ExecutionPolicy`
+  (`services/execution.py`) and wired `ChatService.answer` so `EvalService.execute_run`
+  routes live evals through `ChatService` without persisting conversations or
+  external writes. Extended `EvalDataset`/`EvalCase`/`EvalRun`/`EvalResult` and
+  added `OnlineEvalPolicy` and `OnlineEvalSample` (`models/evals.py`, migration
+  `b2c3d4e5f6a8`). Added `metric_statuses` (`measured`/`not_applicable`),
+  `compare_runs` with slice breakdowns and release gates, consent-gated
+  redacted `record_online_sample`, `annotate_sample`, `promote_sample_to_case`,
+  and `judge_calibration` (`services/evals.py`, `api/v1/endpoints/evals.py`).
+  Verification: `pytest apps/api/tests/test_eval_workbench.py apps/api/tests/test_evals.py -q`
+  -> passed; `ruff check` on Phase 4 files -> passed;
+  `alembic heads` -> `b2c3d4e5f6a8 (head)`; `git diff --check` -> passed.
+  Next: Phase 5 — versioned evidence and reliable connectors.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

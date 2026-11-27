@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +29,10 @@ from schemas.evals import (
     EvalRunCreate,
     EvalRunDetailResponse,
     EvalRunResponse,
+    OnlineEvalPolicyRequest,
+    OnlineEvalPolicyResponse,
+    OnlineSampleAnnotateRequest,
+    OnlineSampleResponse,
 )
 from services.evals import EvalService
 from services.qdrant_index import QdrantIndexService
@@ -344,3 +348,89 @@ async def promote_message_to_eval(
         source_message_id=case.source_message_id,
         created_at=case.created_at,
     )
+
+
+@router.get("/compare")
+async def compare_eval_runs(
+    context: MemberContext,
+    session: SessionDep,
+    baseline_run_id: Annotated[uuid.UUID, Query()],
+    candidate_run_id: Annotated[uuid.UUID, Query()],
+    min_recall: Annotated[float, Query(ge=0.0, le=1.0)] = 0.0,
+    min_faithfulness: Annotated[float, Query(ge=0.0, le=1.0)] = 0.0,
+    max_pass_rate_drop: Annotated[float, Query(ge=0.0, le=1.0)] = 0.05,
+) -> dict:
+    try:
+        return await EvalService(session).compare_runs(
+            context.workspace.id,
+            baseline_run_id,
+            candidate_run_id,
+            min_recall=min_recall,
+            min_faithfulness=min_faithfulness,
+            max_pass_rate_drop=max_pass_rate_drop,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/online/policy", response_model=OnlineEvalPolicyResponse)
+async def get_online_eval_policy(
+    context: AdminContext,
+    session: SessionDep,
+) -> OnlineEvalPolicyResponse:
+    policy = await EvalService(session).get_online_policy(context.workspace.id)
+    if policy is None:
+        return OnlineEvalPolicyResponse(
+            workspace_id=context.workspace.id,
+            enabled=False,
+            sample_rate=0.1,
+            idle_seconds=300,
+            daily_budget_usd=1.0,
+        )
+    return OnlineEvalPolicyResponse.model_validate(policy)
+
+
+@router.put("/online/policy", response_model=OnlineEvalPolicyResponse)
+async def upsert_online_eval_policy(
+    payload: OnlineEvalPolicyRequest,
+    context: AdminContext,
+    session: SessionDep,
+) -> OnlineEvalPolicyResponse:
+    policy = await EvalService(session).upsert_online_policy(
+        context.workspace.id,
+        enabled=payload.enabled,
+        sample_rate=payload.sample_rate,
+        idle_seconds=payload.idle_seconds,
+        daily_budget_usd=payload.daily_budget_usd,
+    )
+    return OnlineEvalPolicyResponse.model_validate(policy)
+
+
+@router.post(
+    "/online/samples/{sample_id}/annotate",
+    response_model=OnlineSampleResponse,
+)
+async def annotate_online_sample(
+    sample_id: uuid.UUID,
+    payload: OnlineSampleAnnotateRequest,
+    context: AdminContext,
+    session: SessionDep,
+) -> OnlineSampleResponse:
+    sample = await EvalService(session).annotate_sample(
+        context.workspace.id,
+        sample_id,
+        actor_user_id=context.user.id,
+        human_label=payload.human_label,
+        human_score=payload.human_score,
+    )
+    if sample is None:
+        raise HTTPException(status_code=404, detail="Sample not found")
+    return OnlineSampleResponse.model_validate(sample)
+
+
+@router.get("/calibration")
+async def get_judge_calibration(
+    context: AdminContext,
+    session: SessionDep,
+) -> dict:
+    return await EvalService(session).judge_calibration(context.workspace.id)

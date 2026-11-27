@@ -22,6 +22,7 @@ from services.ai_settings import AISettingsService
 from services.confidence import compute_answer_confidence
 from services.conversations import ConversationService
 from services.execution import (
+    ExecutionPolicy,
     ExecutionService,
     classify_error,
     current_run_id,
@@ -282,6 +283,8 @@ class ChatService:
         model: str | None = None,
         project_id: uuid.UUID | None = None,
         memory_enabled: bool = True,
+        policy: ExecutionPolicy | None = None,
+        llm_override: LLMProvider | None = None,
     ) -> ChatResponse:
         settings = get_settings()
 
@@ -328,7 +331,8 @@ class ChatService:
             else None
         )
         run_token = current_run_id.set(run.id) if run is not None else None
-        provider: LLMProvider | None = None
+        active_policy = policy or ExecutionPolicy()
+        provider: LLMProvider | None = llm_override
         try:
             if conversation is not None:
                 assert conversations is not None
@@ -425,7 +429,9 @@ class ChatService:
                         )
                     )
                     if provider is None:
-                        provider = await self._create_provider(context, provider_name)
+                        provider = llm_override or await self._create_provider(
+                            context, provider_name
+                        )
                     started = time.monotonic()
                     prompt_text = "\n".join(message.content for message in messages)
                     gen_outcome = "succeeded"
@@ -540,7 +546,11 @@ class ChatService:
                     for item in search.items
                 ],
             }
-            if conversation is not None and conversations is not None:
+            if (
+                active_policy.persist_conversation
+                and conversation is not None
+                and conversations is not None
+            ):
                 await self._persist(
                     conversations,
                     conversation,
@@ -600,7 +610,7 @@ class ChatService:
         finally:
             if run_token is not None:
                 current_run_id.reset(run_token)
-            if provider is not None:
+            if provider is not None and provider is not llm_override:
                 close = getattr(provider, "close", None)
                 if close:
                     await close()
@@ -1114,7 +1124,10 @@ class ChatService:
                 close = getattr(provider, "close", None)
                 if close:
                     await close()
-            if conversation is not None and conversations is not None:
+            if (
+                conversation is not None
+                and conversations is not None
+            ):
                 await self._persist(
                     conversations,
                     conversation,

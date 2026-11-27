@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,6 +14,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.execution import ExecutionRun, ExecutionSpan
+
+
+@dataclass(frozen=True)
+class ExecutionPolicy:
+    """Controls persistence and side-effect boundaries across chat, agent, and evals."""
+
+    persist_conversation: bool = True
+    allow_external_writes: bool = True
+    allow_memory_outbox: bool = True
+    record_usage: bool = True
 
 current_run_id: contextvars.ContextVar[uuid.UUID | None] = contextvars.ContextVar(
     "execution_run_id", default=None
@@ -37,6 +48,7 @@ _SENSITIVE_KEY_PARTS = (
 
 _RAW_TEXT_KEYS = {
     "query",
+    "question",
     "prompt",
     "content",
     "text",

@@ -10,7 +10,14 @@ from models.base import Base, BaseModel
 from models.conversation import Conversation, Message
 from models.document import Document, DocumentChunk
 from models.enums import DocumentStatus, InvitationStatus, MembershipRole
-from models.evals import EvalCase, EvalDataset, EvalResult, EvalRun
+from models.evals import (
+    EvalCase,
+    EvalDataset,
+    EvalResult,
+    EvalRun,
+    OnlineEvalPolicy,
+    OnlineEvalSample,
+)
 from models.execution import ExecutionRun, ExecutionSpan
 from models.graph import Entity, EntityEdge
 from models.invitation import Invitation
@@ -68,6 +75,8 @@ __all__ = [
     "Message",
     "MessageFeedback",
     "ModelPrice",
+    "OnlineEvalPolicy",
+    "OnlineEvalSample",
     "Project",
     "ProjectBrief",
     "ProjectDecision",
