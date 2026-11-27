@@ -5,6 +5,7 @@ async event loop is never blocked by network I/O.
 """
 
 import asyncio
+import hashlib
 import io
 import logging
 from datetime import timedelta
@@ -68,9 +69,25 @@ class MinioStorageClient:
                 io.BytesIO(data),
                 len(data),
                 content_type=content_type,
+                part_size=10 * 1024 * 1024,
             )
         except Exception as exc:
             raise StorageError(f"upload failed: {exc}") from exc
+
+    async def upload_verified(
+        self,
+        workspace_id: str,
+        key: str,
+        data: bytes,
+        content_type: str,
+        *,
+        expected_sha256: str | None = None,
+    ) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        if expected_sha256 and digest != expected_sha256:
+            raise StorageError("SHA-256 mismatch before upload")
+        await self.upload(workspace_id, key, data, content_type)
+        return digest
 
     async def download(self, workspace_id: str, key: str) -> bytes:
         full_key = self._full_key(workspace_id, key)

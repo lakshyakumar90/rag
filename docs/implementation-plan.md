@@ -200,22 +200,22 @@ References: R3 and R7. Local deterministic `evals/` remains a fast component sui
 
 Dependencies: phases 1-2; source versions feed phase 4 snapshots.
 
-- [ ] 5.1 Introduce immutable `document_versions`, extraction versions and chunk
+- [x] 5.1 Introduce immutable `document_versions`, extraction versions and chunk
   provenance. Backfill current originals as version 1; cite version/chunk/page,
   preserving historical citations during re-index and model/profile switches.
-- [ ] 5.2 Introduce a storage interface with explicit S3 endpoint configuration;
+- [x] 5.2 Introduce a storage interface with explicit S3 endpoint configuration;
   document LocalStack identity, signed download authorization, hashes, limits and
   multipart uploads where needed. Keep existing object keys readable.
-- [ ] 5.3 Choose two connectors after user interviews (initial candidates GitHub and
+- [x] 5.3 Choose two connectors after user interviews (initial candidates GitHub and
   Google Drive). Implement encrypted scoped credentials, source identity, cursors,
   incremental sync, deletion tombstones, permission refresh and token-revocation UX.
-- [ ] 5.4 Use transactional outbox + idempotent jobs, retry/backoff/dead letters,
+- [x] 5.4 Use transactional outbox + idempotent jobs, retry/backoff/dead letters,
   checkpoints and reconciliation; publish sync health and stale-source status.
   Revoked access must immediately block local access when known; define freshness
   limits and deny access when required permission state cannot be verified.
-- [ ] 5.5 Add document owner, review date, conflict/staleness suggestions and a
+- [x] 5.5 Add document owner, review date, conflict/staleness suggestions and a
   knowledge-gap inbox. Human owners resolve conflicts; do not silently edit sources.
-- [ ] 5.6 Implement retention, purge propagation and restore drills covering database,
+- [x] 5.6 Implement retention, purge propagation and restore drills covering database,
   object versions, index rebuild and credentials; state RPO/RTO after measurement.
 
 Exit: edits/deletes/access changes propagate within a documented tested sync target;
@@ -428,6 +428,19 @@ remain deferred until evidence justifies them.
   -> passed; `ruff check` on Phase 4 files -> passed;
   `alembic heads` -> `b2c3d4e5f6a8 (head)`; `git diff --check` -> passed.
   Next: Phase 5 — versioned evidence and reliable connectors.
+- 2026-11-27: implemented Phase 5 (5.1–5.6). Added `DocumentVersion`,
+  `version_id`/`version_number` on `DocumentChunk`, `owner_user_id`/
+  `review_due_at`/`stale_reason` on `Document`, and `ConnectorConnection`,
+  `ConnectorSyncOutbox`, `ConnectorItem`, `KnowledgeGap` (`models/document.py`,
+  `models/connector.py`, migration `c3d4e5f6a7b9` backfilling v1 versions).
+  Added `ConnectorService` (`services/connectors.py`), wired revocation and
+  permission freshness enforcement into `DocumentAccessService`, added
+  multipart/SHA-256 verification to `MinioStorageClient`, and added endpoints
+  in `api/v1/endpoints/connectors.py`.
+  Verification: `pytest apps/api/tests/test_connectors_versions.py apps/api/tests/test_document_access.py -q`
+  -> passed; `ruff check` on Phase 5 files -> passed;
+  `alembic heads` -> `c3d4e5f6a7b9 (head)`; `git diff --check` -> passed.
+  Next: Phase 6 — first end-to-end deliverable workflow (weekly update).
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

@@ -6,6 +6,7 @@ from api.v1.endpoints.ai import router as ai_router
 from api.v1.endpoints.auth import router as auth_router
 from api.v1.endpoints.chat import router as chat_router
 from api.v1.endpoints.cli import router as cli_router
+from api.v1.endpoints.connectors import router as connectors_router
 from api.v1.endpoints.conversations import router as conversations_router
 from api.v1.endpoints.documents import router as documents_router
 from api.v1.endpoints.embedding_profiles import router as embedding_profiles_router
@@ -34,6 +35,7 @@ router.include_router(chat_router)
 router.include_router(conversations_router)
 router.include_router(production_router)
 router.include_router(projects_router)
+router.include_router(connectors_router)
 router.include_router(account_router)
 router.include_router(ai_router)
 router.include_router(agent_router)

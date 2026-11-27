@@ -7,8 +7,14 @@ from models.accounting import (
 )
 from models.ai import UserAIDefaults
 from models.base import Base, BaseModel
+from models.connector import (
+    ConnectorConnection,
+    ConnectorItem,
+    ConnectorSyncOutbox,
+    KnowledgeGap,
+)
 from models.conversation import Conversation, Message
-from models.document import Document, DocumentChunk
+from models.document import Document, DocumentChunk, DocumentVersion
 from models.enums import DocumentStatus, InvitationStatus, MembershipRole
 from models.evals import (
     EvalCase,
@@ -50,9 +56,14 @@ __all__ = [
     "Base",
     "BaseModel",
     "BudgetReservation",
+    "ConnectorConnection",
+    "ConnectorItem",
+    "ConnectorSyncOutbox",
     "Conversation",
     "Document",
+    "DocumentChunk",
     "DocumentGrant",
+    "DocumentVersion",
     "EmbeddingProfile",
     "Entity",
     "EntityEdge",
@@ -66,6 +77,7 @@ __all__ = [
     "ExecutionSpan",
     "Invitation",
     "InvitationStatus",
+    "KnowledgeGap",
     "Membership",
     "MembershipRole",
     "MemoryEvidence",

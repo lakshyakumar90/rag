@@ -33,7 +33,17 @@ class DocumentAccessService:
                 or_(Document.restricted.is_(False), Document.id.in_(granted)),
             )
         )
-        return list(result.scalars().all())
+        candidate_ids = list(result.scalars().all())
+        if not candidate_ids:
+            return []
+        from services.connectors import ConnectorService
+
+        conn_svc = ConnectorService(self._session)
+        return [
+            doc_id
+            for doc_id in candidate_ids
+            if await conn_svc.is_document_connector_allowed(doc_id)
+        ]
 
     async def can_access(
         self,
@@ -42,6 +52,12 @@ class DocumentAccessService:
         role: str,
         document_id: uuid.UUID,
     ) -> bool:
+        from services.connectors import ConnectorService
+
+        if not await ConnectorService(self._session).is_document_connector_allowed(
+            document_id
+        ):
+            return False
         if role in ("owner", "admin"):
             return True
         document = await self._session.get(Document, document_id)

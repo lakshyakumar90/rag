@@ -54,6 +54,15 @@ class Document(BaseModel):
         nullable=True,
         index=True,
     )
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    version_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
     uploaded_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),
@@ -134,8 +143,19 @@ class Document(BaseModel):
     qdrant_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    review_due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    stale_reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
 
-    uploader: Mapped["User"] = relationship(back_populates="uploaded_documents")
+    uploader: Mapped["User"] = relationship(
+        back_populates="uploaded_documents", foreign_keys=[uploaded_by]
+    )
     workspace: Mapped["Workspace"] = relationship(back_populates="documents")
     chunks: Mapped[list["DocumentChunk"]] = relationship(
         back_populates="document", cascade="all, delete-orphan"
@@ -190,6 +210,15 @@ class DocumentChunk(BaseModel):
         nullable=True,
         index=True,
     )
+    version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("document_versions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    version_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     # None for formats without real pages (TXT/MD/DOCX).
     page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -223,5 +252,50 @@ class DocumentChunk(BaseModel):
         CheckConstraint(
             "page_number IS NULL OR page_number >= 1",
             name="ck_document_chunks_page_number",
+        ),
+    )
+
+
+class DocumentVersion(BaseModel):
+    """Immutable version snapshot of a document's original bytes & extraction."""
+
+    __tablename__ = "document_versions"
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(MAX_SHA256_LENGTH), nullable=False)
+    storage_key: Mapped[str] = mapped_column(
+        String(MAX_STORAGE_KEY_LENGTH), nullable=False
+    )
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    extraction_version: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="v1", server_default=text("'v1'")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "version_number",
+            name="uq_document_versions_doc_ver",
         ),
     )

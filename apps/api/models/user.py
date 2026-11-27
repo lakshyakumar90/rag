@@ -36,7 +36,9 @@ class User(BaseModel):
     )
     # RESTRICT prevents deleting a user who uploaded documents.
     uploaded_documents: Mapped[list["Document"]] = relationship(
-        back_populates="uploader", passive_deletes=True
+        back_populates="uploader",
+        foreign_keys="Document.uploaded_by",
+        passive_deletes=True,
     )
     provider_configs: Mapped[list["ProviderConfig"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

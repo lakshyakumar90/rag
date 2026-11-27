@@ -25,6 +25,7 @@ class SourceRef(BaseModel):
     filename: str
     page_number: int | None
     heading_path: list[str] | None
+    version_number: int | None = None
     # "workspace" citations point at a chunk; "web" citations carry a URL.
     source_type: str = "workspace"
     url: str | None = None
