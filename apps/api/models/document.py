@@ -54,15 +54,6 @@ class Document(BaseModel):
         nullable=True,
         index=True,
     )
-    version_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("document_versions.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
-    version_number: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default=text("1")
-    )
     uploaded_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),

@@ -463,6 +463,13 @@ remain deferred until evidence justifies them.
   isolation + restore drill) and documented deployment/ops in `docs/runbook.md`.
   Phase 8 checklist items (8.1–8.5) remain open pending live pilot deployment
   and Docker/Postgres benchmarking.
+- 2026-11-27: ran full API suite with clean env overrides (`REFRESH_COOKIE_SECURE=true`,
+  `ENABLE_CLI_PROVIDERS=false`, `LLM_PROVIDER=ollama`, `LOCAL_MODE_ENABLED=false`)
+  -> 261 passed, 2 failed in `test_postgres_integration.py` due to duplicate
+  `version_id`/`version_number` columns on `Document` (`models/document.py`).
+  Removed the duplicate columns from `Document` (keeping them on `DocumentChunk`)
+  and re-ran `pytest apps/api/tests/test_postgres_integration.py -q` -> 5 passed
+  against real PostgreSQL + pgvector (`alembic upgrade head` verified end-to-end).
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
