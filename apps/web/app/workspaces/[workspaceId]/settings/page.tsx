@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, KeyRound, Loader2, Trash2, XCircle } from "lucide-react";
+import { KeyRound, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../../components/ui/button";
 import { Input } from "../../../../components/ui/input";
@@ -17,13 +17,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../../../components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "../../../../components/ui/dialog";
-import { api, type AIProviderOption } from "../../../../lib/api/client";
+import { DataManagementPanel } from "../../../../components/settings/data-management-panel";
+import { EmbeddingProfilesPanel } from "../../../../components/settings/embedding-profiles-panel";
+import { ProviderTestRow } from "../../../../components/settings/provider-test-row";
+import { api } from "../../../../lib/api/client";
 import { useAuth } from "../../../../lib/auth/auth-provider";
 
 const PROVIDER_TYPES = ["openai", "openai-compatible", "anthropic", "ollama"] as const;
@@ -31,9 +28,7 @@ const PROVIDER_TYPES = ["openai", "openai-compatible", "anthropic", "ollama"] as
 export default function SettingsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const router = useRouter();
   const { workspaceId } = useParams<{ workspaceId: string }>();
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [providerType, setProviderType] = useState<(typeof PROVIDER_TYPES)[number]>("openai");
   const [baseUrl, setBaseUrl] = useState("");
@@ -89,31 +84,6 @@ export default function SettingsPage() {
   const deleteConfig = useMutation({
     mutationFn: (id: string) => api.deleteProviderConfig(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["provider-configs"] }),
-  });
-  const exportWorkspace = useMutation({
-    mutationFn: () => api.exportWorkspace(workspaceId),
-    onSuccess: (data) => {
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `workspace-${workspaceId}.json`;
-      link.click();
-      URL.revokeObjectURL(url);
-      toast.success("Export downloaded");
-    },
-    onError: () => toast.error("Could not export the workspace"),
-  });
-  const deleteAccount = useMutation({
-    mutationFn: () => api.deleteAccount(),
-    onSuccess: async () => {
-      setDeleteOpen(false);
-      queryClient.clear();
-      router.replace("/register");
-      toast.success("Account deleted");
-    },
-    onError: () => toast.error("Could not delete the account"),
   });
 
   return (
@@ -178,8 +148,8 @@ export default function SettingsPage() {
               onChange={(event) => setDefaultModel(event.target.value)}
             />
             <datalist id="default-model-options">
-              {(ai.data?.options ?? [])
-                .find((option) => option.id === defaultProvider)?.default_model
+              {(ai.data?.options ?? []).find((option) => option.id === defaultProvider)
+                ?.default_model
                 ? [
                     ai.data?.options.find((option) => option.id === defaultProvider)
                       ?.default_model ?? "",
@@ -296,14 +266,20 @@ export default function SettingsPage() {
         <section className="max-w-xl">
           <h2 className="text-[14px] font-semibold">Local CLI providers</h2>
           <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-            Off by default. Enable with <code className="font-mono">ENABLE_CLI_PROVIDERS=true</code>{" "}
-            and run the backend on the host — the CLI binaries and logins are not available in Docker.
+            Off by default. Enable with{" "}
+            <code className="font-mono">ENABLE_CLI_PROVIDERS=true</code> and run
+            the backend on the host — the CLI binaries and logins are not
+            available in Docker.
           </p>
           {cli.isLoading ? <RowSkeleton lines={1} /> : null}
           {cli.data ? (
             <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Badge tone="neutral">{cli.data.enabled ? "enabled" : "disabled"}</Badge>
-              {cli.data.in_container ? <Badge tone="neutral">in container</Badge> : null}
+              <Badge tone="neutral">
+                {cli.data.enabled ? "enabled" : "disabled"}
+              </Badge>
+              {cli.data.in_container ? (
+                <Badge tone="neutral">in container</Badge>
+              ) : null}
             </div>
           ) : null}
           <div className="mt-4 border-t border-border">
@@ -331,243 +307,8 @@ export default function SettingsPage() {
       </TabsContent>
 
       <TabsContent value="data">
-        <section className="max-w-xl">
-          <h2 className="text-[14px] font-semibold">Export</h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-            Download this workspace&apos;s documents, conversations, messages and
-            members as JSON. File contents are not included.
-          </p>
-          <Button
-            className="mt-4"
-            variant="outline"
-            size="sm"
-            disabled={exportWorkspace.isPending}
-            onClick={() => exportWorkspace.mutate()}
-          >
-            <Download size={13} /> Export workspace
-          </Button>
-        </section>
-
-        <section className="mt-10 border-t border-border pt-6">
-          <h2 className="text-[14px] font-semibold text-destructive">Danger zone</h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-            Permanently delete your account, workspaces, documents and chat history.
-            A redacted audit record is kept. This cannot be undone.
-          </p>
-          <Button
-            className="mt-4"
-            variant="outline"
-            size="sm"
-            data-destructive
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 size={13} /> Delete account
-          </Button>
-        </section>
-
-        <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-          <DialogContent className="p-5">
-            <DialogTitle className="text-[14px] font-semibold">Delete your account?</DialogTitle>
-            <DialogDescription className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-              Every workspace you own and all of their data will be removed. This
-              action is permanent.
-            </DialogDescription>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setDeleteOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                data-destructive
-                disabled={deleteAccount.isPending}
-                onClick={() => deleteAccount.mutate()}
-              >
-                Delete permanently
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <DataManagementPanel workspaceId={workspaceId} />
       </TabsContent>
     </Tabs>
-  );
-}
-
-function EmbeddingProfilesPanel({ workspaceId }: { workspaceId: string }) {
-  const queryClient = useQueryClient();
-  const profiles = useQuery({
-    queryKey: ["embedding-profiles"],
-    queryFn: api.embeddingProfiles,
-  });
-  const [name, setName] = useState("");
-  const [provider, setProvider] = useState("ollama");
-  const [model, setModel] = useState("");
-  const [dimension, setDimension] = useState("768");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [apiKey, setApiKey] = useState("");
-
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["embedding-profiles"] });
-
-  const create = useMutation({
-    mutationFn: () =>
-      api.createEmbeddingProfile({
-        name: name.trim(),
-        provider,
-        model: model.trim(),
-        dimension: Number(dimension),
-        distance: "Cosine",
-        version: 1,
-        base_url: baseUrl.trim() || undefined,
-        api_key: apiKey || undefined,
-      }),
-    onSuccess: () => {
-      setApiKey("");
-      toast.success("Profile created — validate it before switching");
-      invalidate();
-    },
-    onError: () => toast.error("Could not create the profile"),
-  });
-  const validate = useMutation({
-    mutationFn: (profileName: string) =>
-      api.validateEmbeddingProfile(profileName),
-    onSuccess: (result) => {
-      toast[result.ok ? "success" : "error"](result.detail);
-      invalidate();
-    },
-  });
-  const switchProfile = useMutation({
-    mutationFn: (profileName: string) =>
-      api.switchWorkspaceProfile(workspaceId, profileName),
-    onSuccess: () => toast.success("Replacement index is being built"),
-    onError: () => toast.error("Could not start the profile switch"),
-  });
-
-  return (
-    <section className="max-w-3xl">
-      <h2 className="text-[14px] font-semibold">Embedding profiles</h2>
-      <p className="mt-1 text-[12px] text-muted-foreground">
-        Incompatible profiles use separate vector collections. A workspace switch
-        builds the replacement index first, then flips once it is ready.
-      </p>
-      <div className="mt-4 border-t border-border">
-        {(profiles.data ?? []).map((profile) => (
-          <div
-            key={profile.id}
-            className="flex flex-wrap items-center gap-2 border-b border-border px-2 py-3 text-[12px]"
-          >
-            <span className="font-medium">{profile.name}</span>
-            <span className="font-mono text-[10px] text-muted-foreground">
-              {profile.provider} · {profile.model} · {profile.dimension}d
-            </span>
-            <Badge tone={profile.enabled ? "accent" : "neutral"}>
-              {profile.enabled ? "validated" : "unvalidated"}
-            </Badge>
-            <div className="ml-auto flex gap-1">
-              {!profile.enabled ? (
-                <Button size="sm" variant="outline" onClick={() => validate.mutate(profile.name)}>
-                  Validate
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" onClick={() => switchProfile.mutate(profile.name)}>
-                  Use in this workspace
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-      <form
-        className="mt-6 grid gap-2 sm:grid-cols-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          create.mutate();
-        }}
-      >
-        <Input aria-label="Profile name" placeholder="multilingual-v2" value={name} onChange={(e) => setName(e.target.value)} required />
-        <Input aria-label="Embedding model" placeholder="Model ID" value={model} onChange={(e) => setModel(e.target.value)} required />
-        <Select value={provider} onValueChange={setProvider}>
-          <SelectTrigger aria-label="Embedding provider">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="ollama">Ollama</SelectItem>
-            <SelectItem value="openai-compatible">OpenAI-compatible</SelectItem>
-          </SelectContent>
-        </Select>
-        <Input aria-label="Dimension" type="number" min={1} value={dimension} onChange={(e) => setDimension(e.target.value)} required />
-        <Input aria-label="Embedding base URL" placeholder="Base URL (optional)" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-        <Input aria-label="Embedding API key" type="password" placeholder="API key (optional)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
-        <Button type="submit" disabled={create.isPending}>Add profile</Button>
-      </form>
-    </section>
-  );
-}
-
-function ProviderTestRow({ option }: { option: AIProviderOption }) {
-  const [model, setModel] = useState(option.default_model ?? "");
-  const models = useQuery({
-    queryKey: ["ai-models", option.id],
-    queryFn: () => api.aiModels(option.id, option.config_id ?? undefined),
-    enabled: option.discovery,
-    staleTime: 300_000,
-    retry: false,
-  });
-  const test = useMutation({
-    mutationFn: () =>
-      api.testAIProvider(option.id, model.trim() || null, option.config_id ?? null),
-  });
-
-  return (
-    <div className="grid gap-2 border-b border-border px-2 py-3 text-[12px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-      <div className="min-w-0">
-        <p className="truncate font-medium">{option.label}</p>
-        <p className="text-[10px] text-muted-foreground">
-          {option.available ? "available" : "not installed on this host"}
-        </p>
-      </div>
-      <div className="flex min-w-0 items-center gap-2">
-        <Input
-          aria-label={`Model for ${option.label}`}
-          list={`models-${option.id}`}
-          placeholder={option.manual_model ? "Model ID (type or choose)" : "Model"}
-          value={model}
-          maxLength={160}
-          onChange={(event) => setModel(event.target.value)}
-        />
-        <datalist id={`models-${option.id}`}>
-          {(models.data?.models ?? []).map((id) => (
-            <option key={id} value={id} />
-          ))}
-        </datalist>
-      </div>
-      <div className="flex flex-col items-start gap-1 sm:items-end">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!option.available || test.isPending}
-          onClick={() => test.mutate()}
-        >
-          {test.isPending ? <Loader2 size={13} className="animate-spin" /> : null}
-          {test.isPending ? "Testing…" : "Test connection"}
-        </Button>
-        {test.isSuccess ? (
-          <span role="status" className="text-[11px] text-muted-foreground">
-            <CheckCircle2 size={12} className="mr-1 inline" />
-            {test.data.detail}
-          </span>
-        ) : null}
-        {test.isError || (test.isSuccess && !test.data.ok) ? (
-          <span role="alert" className="text-[11px] text-foreground">
-            <XCircle size={12} className="mr-1 inline" />
-            {test.isSuccess
-              ? test.data.detail
-              : test.error instanceof Error
-                ? test.error.message
-                : "Connection test failed"}
-          </span>
-        ) : null}
-      </div>
-    </div>
   );
 }

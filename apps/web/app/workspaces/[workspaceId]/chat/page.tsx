@@ -3,23 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  FileText,
+  History,
   MessageSquare,
   Plus,
   Sparkles,
-  Trash2,
-  History,
-  MessageSquarePlus,
-  RotateCw,
   Square,
-  ThumbsDown,
-  ThumbsUp,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../../components/ui/button";
@@ -28,7 +21,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { RowSkeleton } from "../../../../components/ui/skeleton";
 import { Badge } from "../../../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../../components/ui/dialog";
-import { ConfidenceBadge, type ConfidenceBreakdown } from "../../../../components/confidence-badge";
+import { type ConfidenceBreakdown } from "../../../../components/confidence-badge";
+import { CreateProjectDialog } from "../../../../components/create-project-dialog";
+import { ChatFeedbackDialog } from "../../../../components/chat/chat-feedback-dialog";
+import { ChatMessageItem } from "../../../../components/chat/chat-message-item";
+import type { DisplayMessage, SourceRef, ToolActivity } from "../../../../components/chat/chat-types";
 import { CitationSplitViewer } from "../../../../components/citation-split-viewer";
 import { RetrievalInspectorDrawer, type RetrievalDiagnostics } from "../../../../components/retrieval-inspector-drawer";
 import {
@@ -40,30 +37,6 @@ import { ApiError } from "../../../../lib/auth-client";
 import type { ChatEvent } from "../../../../lib/chat-stream";
 import { streamChat } from "../../../../lib/chat-stream";
 import { streamAgent, type AgentCitation, type AgentEvent } from "../../../../lib/agent-stream";
-import type { components } from "../../../../lib/api/schema";
-
-type SourceRef = components["schemas"]["SourceRef"];
-type ToolActivity = {
-  tool: string;
-  step: number;
-  detail: string;
-  status: "running" | "done";
-  citations: AgentCitation[];
-};
-type DisplayMessage = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  citations: SourceRef[];
-  agentCitations?: AgentCitation[];
-  provider?: string | null;
-  model?: string | null;
-  streaming?: boolean;
-  confidenceScore?: number | null;
-  confidenceLevel?: string | null;
-  confidenceBreakdown?: ConfidenceBreakdown | null;
-  retrievalDiagnostics?: RetrievalDiagnostics | null;
-};
 
 function lastAssistantIndex(messages: DisplayMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -71,9 +44,6 @@ function lastAssistantIndex(messages: DisplayMessage[]): number {
   }
   return -1;
 }
-
-// Streamed answers get a temporary client id until the thread is reloaded.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default function ChatPage() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
@@ -605,6 +575,12 @@ export default function ChatPage() {
                 </option>
               ))}
             </select>
+            <CreateProjectDialog
+              workspaceId={workspaceId}
+              size="sm"
+              variant="outline"
+              onCreated={(created) => setProjectId(created.id)}
+            />
             {projectOverview.data ? (
               <span className="text-[11px] text-muted-foreground">
                 {projectOverview.data.tasks.filter((t) => t.state !== "done" && t.state !== "cancelled").length} open tasks
@@ -631,147 +607,28 @@ export default function ChatPage() {
           <div className="mx-auto flex min-h-full w-full max-w-[52rem] flex-col gap-7 px-4 pb-5 pt-5 sm:px-7">
           {messages.length ? (
             messages.map((message, index) => (
-              <article
+              <ChatMessageItem
                 key={message.id}
-                className={`min-w-0 text-[14px] leading-7 sm:text-[15px] ${
-                  message.role === "user"
-                    ? "max-w-[86%] self-end rounded-2xl rounded-br-md bg-muted px-4 py-2.5"
-                    : "w-full self-start"
-                }`}
-              >
-                <div className="break-words [&_a]:text-accent [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc [&_p+p]:mt-3 [&_table]:block [&_table]:overflow-x-auto [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-[8px] [&_pre]:border [&_pre]:border-border [&_pre]:bg-muted [&_pre]:p-3">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {message.content || (message.streaming ? "…" : "")}
-                  </ReactMarkdown>
-                </div>
-                {message.role === "assistant" && (message.provider || message.model) ? (
-                  <p className="mt-1.5 text-[11px] leading-normal text-muted-foreground">
-                    {ai.data?.options.find((option) => option.id === message.provider)?.label ?? message.provider ?? "Assistant"}
-                    {message.model ? ` · ${message.model}` : ""}
-                  </p>
-                ) : null}
-                {message.role === "assistant" && toolActivity[message.id]?.length ? (
-                  <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Tool activity">
-                    {(toolActivity[message.id] ?? []).map((activity) => (
-                      <details
-                        key={activity.step}
-                        className="max-w-full rounded-[6px] border border-border px-2 py-1 text-[10px]"
-                      >
-                        <summary className="cursor-pointer font-mono">
-                          {activity.status === "running" ? "◌" : "✓"} step {activity.step}: {activity.tool}
-                        </summary>
-                        <pre className="mt-1 max-w-full whitespace-pre-wrap break-all text-muted-foreground">
-                          {activity.detail}
-                        </pre>
-                      </details>
-                    ))}
-                  </div>
-                ) : null}
-                {message.agentCitations?.length ? (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {message.agentCitations.map((citation) =>
-                      citation.source_type === "web" && citation.url ? (
-                        <a
-                          key={citation.url + citation.number}
-                          href={citation.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-[6px] border border-border px-1.5 py-0.5 font-mono text-[10px] text-accent hover:bg-muted"
-                          title={citation.text}
-                        >
-                          [web {citation.number ?? ""}] {citation.filename}
-                        </a>
-                      ) : citation.chunk_id && citation.document_id ? (
-                        <Button key={citation.chunk_id} type="button" variant="outline" size="sm"
-                          className="h-auto max-w-full whitespace-normal py-1.5 text-left"
-                          onClick={() => setActiveSource({
-                            chunk_id: citation.chunk_id!,
-                            document_id: citation.document_id!,
-                            filename: citation.filename ?? "Document",
-                            number: citation.number ?? 1,
-                            page_number: citation.page_number ?? null,
-                            heading_path: null,
-                            source_type: "workspace",
-                          })}>
-                          <FileText size={14} className="shrink-0 text-accent" />
-                          <span className="min-w-0 [overflow-wrap:anywhere]">[{citation.number ?? 1}] {citation.filename}</span>
-                        </Button>
-                      ) : (
-                        <span
-                          key={citation.chunk_id ?? citation.document_id ?? citation.number}
-                          className="inline-flex items-center gap-1 rounded-[6px] border border-border px-1.5 py-0.5 font-mono text-[10px] text-accent"
-                          title={citation.text}
-                        >
-                          [{citation.number ?? ""}] {citation.filename}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                ) : null}
-                {message.citations.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-2" aria-label="Sources">
-                    {message.citations.map((citation) => (
-                      <Button key={`${citation.chunk_id}-${citation.number}`} type="button" variant="outline"
-                        className="h-auto max-w-full justify-start gap-2 rounded-lg bg-surface px-2.5 py-1.5 text-left"
-                        onClick={() => setActiveSource(citation)}>
-                        <FileText size={14} className="shrink-0 text-accent" />
-                        <span className="shrink-0 text-[11px] text-accent">[{citation.number}]</span>
-                        <span className="min-w-0 [overflow-wrap:anywhere] whitespace-normal text-xs leading-5">{citation.filename}</span>
-                        {citation.page_number && <span className="shrink-0 text-[11px] text-muted-foreground">p. {citation.page_number}</span>}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-                {message.role === "assistant" && !message.streaming && UUID.test(message.id) ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                    {index === latestAnswer && (
-                      <Button type="button" variant="ghost" size="icon" className="size-8 rounded-lg"
-                        aria-label="Regenerate answer" title="Regenerate answer" disabled={busy}
-                        onClick={() => void regenerate()}>
-                        <RotateCw size={15} className={regenerating ? "animate-spin" : undefined} />
-                      </Button>
-                    )}
-                    {(message.citations.length > 0 || message.retrievalDiagnostics) && (
-                      <ConfidenceBadge
-                        level={message.confidenceLevel}
-                        score={message.confidenceScore}
-                        breakdown={message.confidenceBreakdown}
-                      />
-                    )}
-                    {message.retrievalDiagnostics ? (
-                      <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
-                        onClick={() => setInspectorDiagnostics(message.retrievalDiagnostics ?? null)}>
-                        Inspect
-                      </Button>
-                    ) : null}
-                    <Button type="button" size="sm" variant="ghost"
-                      className={`h-8 gap-1.5 px-2.5 text-[11px] ${votes[message.id] === "up" ? "text-accent" : ""}`}
-                      aria-label="Good answer" title="Good answer" disabled={feedback.isPending}
-                      onClick={() => feedback.mutate({ messageId: message.id, vote: "up" })}>
-                      <ThumbsUp size={13} />
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost"
-                      className={`h-8 gap-1.5 px-2.5 text-[11px] ${votes[message.id] === "down" ? "text-accent" : ""}`}
-                      aria-label="Bad answer" title="Bad answer" disabled={feedback.isPending}
-                      onClick={() => feedback.mutate({ messageId: message.id, vote: "down" })}>
-                      <ThumbsDown size={13} />
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
-                      aria-label="Add feedback comment" title="Add a comment" disabled={feedback.isPending}
-                      onClick={() => {
-                        setCommentTarget(message.id);
-                        setCommentVote(votes[message.id] ?? "up");
-                        setComment("");
-                      }}>
-                      <MessageSquarePlus size={13} />
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
-                      disabled={promoteEval.isPending} onClick={() => promoteEval.mutate(message.id)}>
-                      + Eval
-                    </Button>
-                  </div>
-                ) : null}
-              </article>
+                message={message}
+                isLatestAnswer={index === latestAnswer}
+                busy={busy}
+                regenerating={regenerating}
+                providerOptions={ai.data?.options}
+                toolActivity={toolActivity[message.id]}
+                vote={votes[message.id]}
+                feedbackPending={feedback.isPending}
+                promotePending={promoteEval.isPending}
+                onSelectSource={setActiveSource}
+                onRegenerate={() => void regenerate()}
+                onInspect={(diag) => setInspectorDiagnostics(diag)}
+                onVote={(messageId, vote) => feedback.mutate({ messageId, vote })}
+                onOpenComment={(messageId) => {
+                  setCommentTarget(messageId);
+                  setCommentVote(votes[messageId] ?? "up");
+                  setComment("");
+                }}
+                onPromoteEval={(messageId) => promoteEval.mutate(messageId)}
+              />
             ))
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-4 text-center">
@@ -922,67 +779,24 @@ export default function ChatPage() {
         onClose={() => setInspectorDiagnostics(null)}
       />
 
-      <Dialog
+      <ChatFeedbackDialog
         open={Boolean(commentTarget)}
-        onOpenChange={(open) => {
-          if (!open) setCommentTarget(null);
+        vote={commentVote}
+        comment={comment}
+        pending={feedback.isPending}
+        onVoteChange={setCommentVote}
+        onCommentChange={setComment}
+        onClose={() => setCommentTarget(null)}
+        onSubmit={() => {
+          if (commentTarget) {
+            feedback.mutate({
+              messageId: commentTarget,
+              vote: commentVote,
+              note: comment.trim() || undefined,
+            });
+          }
         }}
-      >
-        <DialogContent className="p-5">
-          <DialogTitle className="text-[14px] font-semibold">Rate this answer</DialogTitle>
-          <DialogDescription className="mt-1 text-[12px] text-muted-foreground">
-            Optional comment — it helps improve grounded answers.
-          </DialogDescription>
-          <div className="mt-4 flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={commentVote === "up" ? "default" : "outline"}
-              onClick={() => setCommentVote("up")}
-            >
-              <ThumbsUp size={13} /> Good
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={commentVote === "down" ? "default" : "outline"}
-              onClick={() => setCommentVote("down")}
-            >
-              <ThumbsDown size={13} /> Bad
-            </Button>
-          </div>
-          <textarea
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            maxLength={1000}
-            rows={4}
-            aria-label="Feedback comment"
-            placeholder="What could be better?"
-            className="mt-3 w-full resize-y rounded-[8px] border border-border bg-surface px-3 py-2 text-[13px] placeholder:text-muted-foreground focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
-          />
-          <div className="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setCommentTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={feedback.isPending}
-              onClick={() =>
-                commentTarget
-                  ? feedback.mutate({
-                      messageId: commentTarget,
-                      vote: commentVote,
-                      note: comment.trim() || undefined,
-                    })
-                  : undefined
-              }
-            >
-              Submit
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      />
     </div>
   );
 }

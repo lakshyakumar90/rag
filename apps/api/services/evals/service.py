@@ -1,14 +1,9 @@
-"""From-scratch RAG eval engine: retrieval metrics + LLM-as-a-Judge."""
+"""EvalService: dataset/case persistence, suite execution, and run comparison."""
 
 from __future__ import annotations
 
-import json
-import logging
-import math
-import re
 import time
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
@@ -25,315 +20,27 @@ from models.evals import (
 )
 from providers.embeddings import EmbeddingProvider
 from providers.llm.base import LLMProvider
-from providers.llm.types import ChatMessage
 from providers.rerank import Reranker
+from services.evals import online
+from services.evals.judge import (
+    evaluate_answer_relevancy,
+    evaluate_citation_accuracy,
+    evaluate_faithfulness,
+)
+from services.evals.metrics import (
+    compute_mrr,
+    compute_ndcg_at_k,
+    compute_recall_at_k,
+    token_overlap,
+)
 from services.qdrant_index import QdrantIndexService
 from services.retrieval import RetrievalService
 from services.workspaces import WorkspaceContext
 
-logger = logging.getLogger(__name__)
-
-_CITATION_RE = re.compile(r"\[(\d{1,3})\]")
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
-
-
-# ---------------------------------------------------------------------------
-# Pure-Python Retrieval Metrics
-# ---------------------------------------------------------------------------
-
-
-def compute_recall_at_k(
-    retrieved_ids: list[str], expected_ids: list[str], k: int
-) -> float:
-    """Fraction of expected IDs recovered within the top-k retrieved IDs."""
-    if not expected_ids:
-        return 1.0
-    if k <= 0 or not retrieved_ids:
-        return 0.0
-    expected = set(expected_ids)
-    top_k = set(retrieved_ids[:k])
-    return round(len(expected & top_k) / len(expected), 4)
-
-
-def compute_mrr(retrieved_ids: list[str], expected_ids: list[str]) -> float:
-    """Mean Reciprocal Rank (1/rank of the first relevant hit, or 0.0)."""
-    if not expected_ids:
-        return 1.0
-    expected = set(expected_ids)
-    for rank, item in enumerate(retrieved_ids, start=1):
-        if item in expected:
-            return round(1.0 / rank, 4)
-    return 0.0
-
-
-def compute_ndcg_at_k(
-    retrieved_ids: list[str], expected_ids: list[str], k: int
-) -> float:
-    """Normalized Discounted Cumulative Gain @ K (binary relevance)."""
-    if not expected_ids:
-        return 1.0
-    if k <= 0 or not retrieved_ids:
-        return 0.0
-    expected = set(expected_ids)
-    dcg = 0.0
-    seen: set[str] = set()
-    for rank, item in enumerate(retrieved_ids[:k], start=1):
-        if item in expected and item not in seen:
-            seen.add(item)
-            dcg += 1.0 / math.log2(rank + 1)
-    ideal_hits = min(len(expected), k)
-    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
-    if idcg == 0.0:
-        return 0.0
-    return round(dcg / idcg, 4)
-
-
-# ---------------------------------------------------------------------------
-# From-Scratch LLM-as-a-Judge Metrics (Strict JSON with deterministic fallback)
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class JudgeMetricResult:
-    score: float
-    reasoning: str
-    details: dict
-
-
-def _extract_json_object(raw: str) -> dict:
-    """Parse strict JSON from an LLM judge response (tolerates ```json fences)."""
-    cleaned = raw.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start >= 0 and end > start:
-        cleaned = cleaned[start : end + 1]
-    data = json.loads(cleaned)
-    if not isinstance(data, dict):
-        raise ValueError("Judge output must be a JSON object")
-    return data
-
-
-def _clamp01(value: float) -> float:
-    return round(max(0.0, min(1.0, float(value))), 4)
-
-
-def _token_overlap(left: str, right: str) -> float:
-    left_tokens = {tok for tok in re.findall(r"[a-zA-Z0-9_]{3,}", left.lower())}
-    right_tokens = {tok for tok in re.findall(r"[a-zA-Z0-9_]{3,}", right.lower())}
-    if not left_tokens:
-        return 1.0
-    return len(left_tokens & right_tokens) / len(left_tokens)
-
-
-async def evaluate_faithfulness(
-    answer: str, context: str, judge_llm: LLMProvider | None = None
-) -> JudgeMetricResult:
-    """Extract atomic claims from answer and check SUPPORTED vs UNSUPPORTED."""
-    if not answer.strip() or answer.strip().lower() == "i don't know":
-        return JudgeMetricResult(
-            score=1.0,
-            reasoning="Abstention or empty answer makes no unsupported claims.",
-            details={"claims": []},
-        )
-
-    if judge_llm is not None:
-        prompt = (
-            "You are a strict RAG faithfulness judge.\n"
-            "1. Decompose the ANSWER into atomic factual claims.\n"
-            "2. For each claim, classify it as SUPPORTED or UNSUPPORTED based ONLY "
-            "on CONTEXT.\n"
-            "Return STRICT JSON ONLY with keys: "
-            '{"claims": [{"claim": "...", "verdict": "SUPPORTED"|"UNSUPPORTED", '
-            '"reason": "..."}], "reasoning": "..."}.\n\n'
-            f"<context>\n{context[:4000]}\n</context>\n\n"
-            f"<answer>\n{answer[:2000]}\n</answer>"
-        )
-        try:
-            resp = await judge_llm.complete(
-                [ChatMessage(role="user", content=prompt)],
-                max_tokens=512,
-                temperature=0.0,
-            )
-            data = _extract_json_object(resp.text)
-            claims = data.get("claims") or []
-            if claims:
-                supported = sum(
-                    1
-                    for c in claims
-                    if str(c.get("verdict", "")).upper() == "SUPPORTED"
-                )
-                score = _clamp01(supported / len(claims))
-                return JudgeMetricResult(
-                    score=score,
-                    reasoning=str(data.get("reasoning") or ""),
-                    details={
-                        "claims": claims,
-                        "supported": supported,
-                        "total": len(claims),
-                    },
-                )
-        except Exception as exc:
-            logger.warning("Faithfulness judge LLM fallback: %s", exc)
-
-    # Deterministic lexical claim-support fallback
-    sentences = [
-        s.strip() for s in _SENTENCE_SPLIT_RE.split(answer.strip()) if s.strip()
-    ]
-    claims = []
-    supported = 0
-    for sentence in sentences:
-        overlap = _token_overlap(sentence, context)
-        verdict = "SUPPORTED" if overlap >= 0.35 else "UNSUPPORTED"
-        if verdict == "SUPPORTED":
-            supported += 1
-        claims.append(
-            {"claim": sentence, "verdict": verdict, "overlap": round(overlap, 3)}
-        )
-    score = _clamp01(supported / max(1, len(claims)))
-    return JudgeMetricResult(
-        score=score,
-        reasoning="Lexical claim support ratio against retrieved context.",
-        details={"claims": claims, "supported": supported, "total": len(claims)},
-    )
-
-
-async def evaluate_answer_relevancy(
-    query: str, answer: str, judge_llm: LLMProvider | None = None
-) -> JudgeMetricResult:
-    """Score 0.0-1.0 on whether the answer directly addresses the query."""
-    if not answer.strip():
-        return JudgeMetricResult(score=0.0, reasoning="Empty answer.", details={})
-
-    if judge_llm is not None:
-        prompt = (
-            "You are a strict RAG answer relevancy judge.\n"
-            "Score from 0.0 to 1.0 whether ANSWER directly and completely addresses "
-            "QUERY.\n"
-            'Return STRICT JSON ONLY: {"score": 0.0, "reasoning": "..."}.\n\n'
-            f"QUERY: {query}\n\nANSWER: {answer[:2000]}"
-        )
-        try:
-            resp = await judge_llm.complete(
-                [ChatMessage(role="user", content=prompt)],
-                max_tokens=256,
-                temperature=0.0,
-            )
-            data = _extract_json_object(resp.text)
-            return JudgeMetricResult(
-                score=_clamp01(float(data["score"])),
-                reasoning=str(data.get("reasoning") or ""),
-                details=data,
-            )
-        except Exception as exc:
-            logger.warning("Relevancy judge LLM fallback: %s", exc)
-
-    overlap = _token_overlap(query, answer)
-    return JudgeMetricResult(
-        score=_clamp01(0.4 + 0.6 * overlap if overlap > 0 else 0.1),
-        reasoning="Lexical query-to-answer relevancy heuristic.",
-        details={"token_overlap": round(overlap, 3)},
-    )
-
-
-async def evaluate_citation_accuracy(
-    answer: str,
-    sources: dict[int, str],
-    judge_llm: LLMProvider | None = None,
-) -> JudgeMetricResult:
-    """Verify every [n] marker maps to a valid chunk supporting the citing sentence."""
-    sentences = [
-        s.strip() for s in _SENTENCE_SPLIT_RE.split(answer.strip()) if s.strip()
-    ]
-    cited_pairs: list[tuple[str, int]] = []
-    for sentence in sentences:
-        for match in _CITATION_RE.finditer(sentence):
-            cited_pairs.append((sentence, int(match.group(1))))
-
-    if not cited_pairs:
-        # No citations emitted: 1.0 only if abstention, otherwise 0.0.
-        if answer.strip().lower() == "i don't know":
-            return JudgeMetricResult(
-                score=1.0,
-                reasoning="Abstention requires no citations.",
-                details={"checks": []},
-            )
-        return JudgeMetricResult(
-            score=0.0,
-            reasoning="Substantive answer contains no [n] citations.",
-            details={"checks": []},
-        )
-
-    if judge_llm is not None:
-        source_block = "\n".join(
-            f"[{num}]: {text[:500]}" for num, text in sorted(sources.items())
-        )
-        prompt = (
-            "You are a strict citation verification judge.\n"
-            "For each [n] citation in ANSWER, verify whether source [n] exists and "
-            "actually supports the sentence citing it.\n"
-            'Return STRICT JSON ONLY: {"checks": [{"citation": 1, "valid": true, '
-            '"reason": "..."}], "score": 0.0, "reasoning": "..."}.\n\n'
-            f"SOURCES:\n{source_block}\n\nANSWER:\n{answer[:2000]}"
-        )
-        try:
-            resp = await judge_llm.complete(
-                [ChatMessage(role="user", content=prompt)],
-                max_tokens=512,
-                temperature=0.0,
-            )
-            data = _extract_json_object(resp.text)
-            checks = data.get("checks") or []
-            if "score" in data:
-                score = _clamp01(float(data["score"]))
-            elif checks:
-                valid_count = sum(1 for c in checks if bool(c.get("valid")))
-                score = _clamp01(valid_count / len(checks))
-            else:
-                score = 0.0
-            return JudgeMetricResult(
-                score=score,
-                reasoning=str(data.get("reasoning") or ""),
-                details={"checks": checks},
-            )
-        except Exception as exc:
-            logger.warning("Citation accuracy judge LLM fallback: %s", exc)
-
-    checks = []
-    valid = 0
-    for sentence, num in cited_pairs:
-        source_text = sources.get(num)
-        if source_text is None:
-            checks.append(
-                {"citation": num, "valid": False, "reason": "Missing source id"}
-            )
-            continue
-        overlap = _token_overlap(sentence, source_text)
-        is_valid = overlap >= 0.2
-        if is_valid:
-            valid += 1
-        checks.append(
-            {
-                "citation": num,
-                "valid": is_valid,
-                "overlap": round(overlap, 3),
-            }
-        )
-    return JudgeMetricResult(
-        score=_clamp01(valid / len(cited_pairs)),
-        reasoning="Verified [n] markers against mapped source chunks.",
-        details={"checks": checks, "valid": valid, "total": len(cited_pairs)},
-    )
-
-
-# ---------------------------------------------------------------------------
-# Eval Service (DB persistence + Suite Execution)
-# ---------------------------------------------------------------------------
-
 
 class EvalService:
+    """Manages eval datasets, cases, runs, comparisons, and online calibration."""
+
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -579,9 +286,7 @@ class EvalService:
                     correctness_score: float | None = None
                     completeness_score: float | None = None
                     if case.expected_answer:
-                        correctness_score = _token_overlap(
-                            answer, case.expected_answer
-                        )
+                        correctness_score = token_overlap(answer, case.expected_answer)
                         completeness_score = correctness_score
                         metric_statuses["correctness"] = "measured"
                     else:
@@ -785,13 +490,7 @@ class EvalService:
     async def get_online_policy(
         self, workspace_id: uuid.UUID
     ) -> OnlineEvalPolicy | None:
-        return (
-            await self._session.execute(
-                select(OnlineEvalPolicy).where(
-                    OnlineEvalPolicy.workspace_id == workspace_id
-                )
-            )
-        ).scalar_one_or_none()
+        return await online.get_online_policy(self._session, workspace_id)
 
     async def upsert_online_policy(
         self,
@@ -802,25 +501,14 @@ class EvalService:
         idle_seconds: int,
         daily_budget_usd: float,
     ) -> OnlineEvalPolicy:
-        policy = await self.get_online_policy(workspace_id)
-        if policy is None:
-            policy = OnlineEvalPolicy(
-                id=uuid.uuid4(),
-                workspace_id=workspace_id,
-                enabled=enabled,
-                sample_rate=sample_rate,
-                idle_seconds=idle_seconds,
-                daily_budget_usd=daily_budget_usd,
-            )
-            self._session.add(policy)
-        else:
-            policy.enabled = enabled
-            policy.sample_rate = sample_rate
-            policy.idle_seconds = idle_seconds
-            policy.daily_budget_usd = daily_budget_usd
-        await self._session.commit()
-        await self._session.refresh(policy)
-        return policy
+        return await online.upsert_online_policy(
+            self._session,
+            workspace_id,
+            enabled=enabled,
+            sample_rate=sample_rate,
+            idle_seconds=idle_seconds,
+            daily_budget_usd=daily_budget_usd,
+        )
 
     async def record_online_sample(
         self,
@@ -833,27 +521,16 @@ class EvalService:
         judge_score: float | None = None,
         judge_version: str = "v1",
     ) -> OnlineEvalSample | None:
-        from services.execution import redact_diagnostics
-
-        policy = await self.get_online_policy(workspace_id)
-        if policy is None or not policy.enabled:
-            return None
-        sample = OnlineEvalSample(
-            id=uuid.uuid4(),
-            workspace_id=workspace_id,
+        return await online.record_online_sample(
+            self._session,
+            workspace_id,
             execution_run_id=execution_run_id,
             conversation_id=conversation_id,
-            redacted_summary=redact_diagnostics(
-                {"question": question, "answer": answer}
-            )
-            or {},
+            question=question,
+            answer=answer,
             judge_score=judge_score,
             judge_version=judge_version,
         )
-        self._session.add(sample)
-        await self._session.commit()
-        await self._session.refresh(sample)
-        return sample
 
     async def annotate_sample(
         self,
@@ -864,22 +541,14 @@ class EvalService:
         human_label: str,
         human_score: float,
     ) -> OnlineEvalSample | None:
-        sample = (
-            await self._session.execute(
-                select(OnlineEvalSample).where(
-                    OnlineEvalSample.id == sample_id,
-                    OnlineEvalSample.workspace_id == workspace_id,
-                )
-            )
-        ).scalar_one_or_none()
-        if sample is None:
-            return None
-        sample.human_label = human_label
-        sample.human_score = human_score
-        sample.annotated_by = actor_user_id
-        await self._session.commit()
-        await self._session.refresh(sample)
-        return sample
+        return await online.annotate_sample(
+            self._session,
+            workspace_id,
+            sample_id,
+            actor_user_id=actor_user_id,
+            human_label=human_label,
+            human_score=human_score,
+        )
 
     async def promote_sample_to_case(
         self,
@@ -890,51 +559,14 @@ class EvalService:
         question: str,
         expected_answer: str | None = None,
     ) -> EvalCase | None:
-        sample = (
-            await self._session.execute(
-                select(OnlineEvalSample).where(
-                    OnlineEvalSample.id == sample_id,
-                    OnlineEvalSample.workspace_id == workspace_id,
-                )
-            )
-        ).scalar_one_or_none()
-        if sample is None:
-            return None
-        case = await self.add_case(
+        return await online.promote_sample_to_case(
+            self._session,
             workspace_id,
+            sample_id,
             dataset_id,
             question=question,
             expected_answer=expected_answer,
-            slice_name="promoted_failure",
         )
-        sample.promoted_case_id = case.id
-        await self._session.commit()
-        return case
 
     async def judge_calibration(self, workspace_id: uuid.UUID) -> dict:
-        rows = (
-            await self._session.execute(
-                select(OnlineEvalSample).where(
-                    OnlineEvalSample.workspace_id == workspace_id,
-                    OnlineEvalSample.human_score.is_not(None),
-                    OnlineEvalSample.judge_score.is_not(None),
-                )
-            )
-        ).scalars().all()
-        if not rows:
-            return {
-                "annotated_count": 0,
-                "mean_abs_error": None,
-                "agreement_rate": None,
-            }
-        errors = [abs(float(r.judge_score) - float(r.human_score)) for r in rows]
-        agreements = [
-            1
-            for r in rows
-            if (float(r.judge_score) >= 0.7) == (float(r.human_score) >= 0.7)
-        ]
-        return {
-            "annotated_count": len(rows),
-            "mean_abs_error": round(sum(errors) / len(errors), 4),
-            "agreement_rate": round(sum(agreements) / len(rows), 4),
-        }
+        return await online.judge_calibration(self._session, workspace_id)
