@@ -15,6 +15,7 @@ class ChatRequest(BaseModel):
     provider: str | None = Field(default=None, max_length=50)
     conversation_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    memory_enabled: bool = True
 
 
 class SourceRef(BaseModel):

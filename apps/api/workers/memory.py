@@ -111,3 +111,70 @@ async def consolidate_turn_memory(
         finally:
             current_run_id.reset(token)
     return saved
+
+
+async def process_memory_outbox(
+    ctx: dict, *, limit: int = 20, llm: LLMProvider | None = None
+) -> int:
+    """Drain pending MemoryOutbox entries idempotently into scoped memories."""
+    from sqlalchemy import select
+
+    from models.memory import MemoryOutbox
+
+    factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
+    embeddings: EmbeddingProvider | None = ctx.get("embedding_provider")
+    processed = 0
+    async with factory() as session:
+        rows = (
+            await session.execute(
+                select(MemoryOutbox)
+                .where(MemoryOutbox.status == "pending")
+                .order_by(MemoryOutbox.created_at.asc())
+                .limit(limit)
+            )
+        ).scalars().all()
+        service = MemoryService(session)
+        for item in rows:
+            item.status = "processing"
+            item.attempts += 1
+            await session.flush()
+            try:
+                user_text = str(item.payload.get("user_text", ""))
+                assistant_text = str(item.payload.get("assistant_text", ""))
+                candidates = extract_candidate_memories(user_text, assistant_text)
+                scope = "project" if item.project_id else "workspace"
+                for tier, content in candidates:
+                    vector: list[float] | None = None
+                    if embeddings is not None:
+                        try:
+                            vector = await embeddings.embed_query(content)
+                        except Exception:
+                            vector = None
+                    await service.reconcile_candidate(
+                        item.workspace_id,
+                        item.actor_user_id,
+                        content,
+                        tier=tier,
+                        scope=scope,
+                        project_id=item.project_id,
+                        session_id=item.conversation_id,
+                        source_key=item.idempotency_key,
+                        source_type=item.source_type,
+                        source_id=str(item.conversation_id or item.id),
+                        embedding=vector,
+                        llm=llm,
+                    )
+                item.status = "succeeded"
+                processed += 1
+            except Exception as exc:
+                item.status = "failed"
+                item.last_error = str(exc)[:400]
+            await session.commit()
+    return processed
+
+
+async def expire_memories_job(ctx: dict) -> int:
+    """Expire memories whose ``expires_at`` has passed and clear embeddings."""
+    factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
+    async with factory() as session:
+        return await MemoryService(session).expire_stale_memories()

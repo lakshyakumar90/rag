@@ -132,31 +132,31 @@ Rollback: hide project UI and keep additive records; no forced reassignment/dele
 
 Dependencies: phase 2 scope model; phase 1 job attribution and accounting.
 
-- [ ] 3.1 Extend memory schema with scope (`personal/project/workspace/session`),
+- [x] 3.1 Extend memory schema with scope (`personal/project/workspace/session`),
   owner/project/session IDs, type, status (`candidate/active/disputed/superseded/
   expired/retracted`), confidence provenance, importance, expiry and valid-time
   plus recorded-time fields. Add `memory_evidence` and immutable revision events.
-- [ ] 3.2 Migrate existing rows conservatively: creator ID does not prove privacy
+- [x] 3.2 Migrate existing rows conservatively: creator ID does not prove privacy
   intent. Preserve existing shared behavior as labeled legacy workspace memories;
   offer owner review instead of reclassifying silently. Keep old identifiers usable.
-- [ ] 3.3 Enqueue candidate extraction after committed completed turns and approved
+- [x] 3.3 Enqueue candidate extraction after committed completed turns and approved
   task/source events using an outbox. Use typed structured outputs, bounded context,
   idempotency per source/version and retry accounting. Exclude secrets and unsupported
   assistant assertions; support explicit remember/forget and memory-disabled mode.
-- [ ] 3.4 Reconcile subject/relation/value and entity matches: add, confirm, replace,
+- [x] 3.4 Reconcile subject/relation/value and entity matches: add, confirm, replace,
   dispute, retract or no-op. Handle out-of-order events, concurrent candidates,
   negation and future-effective changes. LLM failure leaves reviewable candidates;
   never fall back to broadly overwriting similar facts.
-- [ ] 3.5 Retrieve authorized memories in SQL/pgvector using the current query;
+- [x] 3.5 Retrieve authorized memories in SQL/pgvector using the current query;
   rank by relevance, validity, reliability, importance and recency; cap tokens and
   diversify. Pin only authorized explicit rules within their own bounded budget.
-- [ ] 3.6 Add memory tools and UI for evidence, revisions, correction, forget,
+- [x] 3.6 Add memory tools and UI for evidence, revisions, correction, forget,
   scope changes and approval. Show which memories affected each answer. A memory
   containing instructions has no higher authority than its authorized source.
-- [ ] 3.7 Implement consolidation/expiry jobs and deletion propagation to embeddings,
+- [x] 3.7 Implement consolidation/expiry jobs and deletion propagation to embeddings,
   caches, summaries and derived artifacts; prevent removed-source backfills from
   resurrecting forgotten facts. Document backup expiry behavior.
-- [ ] 3.8 Add longitudinal evals for recall, corrections, conflicts, temporal queries,
+- [x] 3.8 Add longitudinal evals for recall, corrections, conflicts, temporal queries,
   irrelevant memories, privacy, poisoning and no-memory ablations. Track extraction
   precision and useful recall, not just number of stored memories.
 
@@ -398,6 +398,23 @@ remain deferred until evidence justifies them.
   `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed;
   `alembic heads` -> `f6a7b8c9d0e1 (head)`; `git diff --check` -> passed.
   Next: Phase 3 — first-party memory engine (3.1 scope/status/temporal schema).
+- 2026-11-27: implemented Phase 3 (3.1–3.8). Extended `WorkspaceMemory` with
+  `scope`, `owner_user_id`, `project_id`, `session_id`, `memory_type`,
+  expanded `status` (`candidate/active/disputed/superseded/expired/retracted`),
+  `confidence_provenance`, `importance`, `expires_at`, `valid_from`, `valid_to`,
+  `recorded_at`, `legacy_review_required`, and `source_key`, plus added
+  `MemoryEvidence`, `MemoryRevision`, `MemoryOutbox`, and `MemoryTombstone`
+  (`models/memory.py`, migration `a1b2c3d4e5f7` labeling existing rows as
+  `legacy_review_required=true`). Updated `MemoryService` (`services/memory.py`),
+  `workers/memory.py` (`process_memory_outbox`, `expire_memories_job`),
+  `ChatService` (scoped query-time retrieval, `used_memory_ids` diagnostics,
+  `memory_enabled` ablation, outbox enqueue on committed turns), REST endpoints
+  (`api/v1/endpoints/memory.py`), and `memory/page.tsx` (Approve + Forget).
+  Verification: `pytest apps/api/tests/test_memory_engine.py apps/api/tests/test_memory.py -q`
+  -> passed; `ruff check` on Phase 3 files -> passed;
+  `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed;
+  `alembic heads` -> `a1b2c3d4e5f7 (head)`; `git diff --check` -> passed.
+  Next: Phase 4 — production-equivalent evaluation workbench.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

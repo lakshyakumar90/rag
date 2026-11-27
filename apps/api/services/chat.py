@@ -182,20 +182,46 @@ class ChatService:
             provenance=provenance,
         )
 
-    async def _memory_block(self, context: WorkspaceContext) -> str:
-        """Load active workspace memories + procedural rules into isolated <memory>."""
+    async def _memory_block(
+        self,
+        context: WorkspaceContext,
+        *,
+        query_text: str | None = None,
+        project_id: uuid.UUID | None = None,
+        session_id: uuid.UUID | None = None,
+        memory_enabled: bool = True,
+    ) -> tuple[str, list[str]]:
+        """Load authorized, valid memories + procedural rules into <memory>."""
+        if not memory_enabled:
+            return "", []
         session = getattr(self._retrieval, "_session", None)
         if session is None:
-            return ""
+            return "", []
         try:
             from services.memory import MemoryService
 
+            query_vector: list[float] | None = None
+            embeddings = getattr(self._retrieval, "_embeddings", None)
+            if embeddings is not None and query_text:
+                try:
+                    query_vector = await embeddings.embed_query(query_text)
+                except Exception:
+                    query_vector = None
+
             memories, rules = await MemoryService(session).retrieve_for_prompt(
-                context.workspace.id, top_k=5
+                context.workspace.id,
+                query_vector=query_vector,
+                top_k=5,
+                user_id=context.user.id,
+                project_id=project_id,
+                session_id=session_id,
+                query_text=query_text,
+                memory_enabled=memory_enabled,
             )
-            return build_memory_block(memories, rules)
+            used_ids = [str(m.id) for m in [*memories, *rules]]
+            return build_memory_block(memories, rules), used_ids
         except Exception:
-            return ""
+            return "", []
 
     async def _create_provider(self, context: WorkspaceContext, name: str):
         if name.startswith("config:") and self._defaults is not None:
@@ -255,6 +281,7 @@ class ChatService:
         conversation_id: uuid.UUID | None = None,
         model: str | None = None,
         project_id: uuid.UUID | None = None,
+        memory_enabled: bool = True,
     ) -> ChatResponse:
         settings = get_settings()
 
@@ -349,6 +376,7 @@ class ChatService:
                 sources = sources_refs
                 usage = None
                 latency = 0
+                used_memory_ids: list[str] = []
             else:
                 built = build_context(
                     search.items, settings.prompt_context_token_budget
@@ -356,14 +384,27 @@ class ChatService:
                 if not built.sources:
                     answer_text = "I don't know"
                     citations, sources, usage, latency = [], sources_refs, None, 0
+                    used_memory_ids = []
                 else:
                     if exec_svc is not None and run is not None:
                         async with exec_svc.span(
                             run_id=run.id, operation="memory.retrieve"
                         ):
-                            memory_block = await self._memory_block(context)
+                            memory_block, used_memory_ids = await self._memory_block(
+                                context,
+                                query_text=effective_query,
+                                project_id=effective_project_id,
+                                session_id=conversation_id,
+                                memory_enabled=memory_enabled,
+                            )
                     else:
-                        memory_block = await self._memory_block(context)
+                        memory_block, used_memory_ids = await self._memory_block(
+                            context,
+                            query_text=effective_query,
+                            project_id=effective_project_id,
+                            session_id=conversation_id,
+                            memory_enabled=memory_enabled,
+                        )
                     sys_prompt = SYSTEM_PROMPT
                     if project_block:
                         sys_prompt = f"{sys_prompt}\n\n{project_block}"
@@ -484,6 +525,7 @@ class ChatService:
                 "retrieval_ms": search.retrieval_ms,
                 "reranked": search.reranked,
                 "cache_hit": search.cache_hit,
+                "used_memory_ids": [],
                 "chunks": [
                     {
                         "chunk_id": str(item.chunk_id),
@@ -589,7 +631,7 @@ class ChatService:
         await conversations.add_message(
             conversation.id, role="user", content=query, commit=False
         )
-        await conversations.add_message(
+        asst_msg = await conversations.add_message(
             conversation.id,
             role="assistant",
             content=answer,
@@ -615,6 +657,26 @@ class ChatService:
         )
         if new_title:
             conversation.title = new_title
+        session = getattr(self._retrieval, "_session", None)
+        if session is not None and answerable:
+            try:
+                from services.memory import MemoryService, contains_secret
+
+                if not contains_secret(query):
+                    await MemoryService(session).enqueue_outbox(
+                        workspace_id=conversation.workspace_id,
+                        actor_user_id=conversation.user_id,
+                        project_id=getattr(conversation, "project_id", None),
+                        conversation_id=conversation.id,
+                        idempotency_key=f"turn:{conversation.id}:{asst_msg.id}",
+                        source_type="chat_turn",
+                        payload={
+                            "user_text": query[:1500],
+                            "assistant_text": answer[:1500],
+                        },
+                    )
+            except Exception:
+                pass
         await conversations.commit()
 
     async def stream_answer(
@@ -628,6 +690,7 @@ class ChatService:
         is_disconnected: Callable[[], Awaitable[bool]] | None = None,
         model: str | None = None,
         project_id: uuid.UUID | None = None,
+        memory_enabled: bool = True,
     ) -> AsyncIterator[dict]:
         """Yield normalized SSE events, persisting the answer even on disconnect."""
         settings = get_settings()
@@ -763,6 +826,7 @@ class ChatService:
                 "retrieval_ms": search.retrieval_ms,
                 "reranked": search.reranked,
                 "cache_hit": search.cache_hit,
+                "used_memory_ids": [],
                 "chunks": [
                     {
                         "chunk_id": str(item.chunk_id),
@@ -835,9 +899,23 @@ class ChatService:
 
             if exec_svc is not None and run is not None:
                 async with exec_svc.span(run_id=run.id, operation="memory.retrieve"):
-                    memory_block = await self._memory_block(context)
+                    memory_block, used_memory_ids = await self._memory_block(
+                        context,
+                        query_text=effective_query,
+                        project_id=effective_project_id,
+                        session_id=conversation_id,
+                        memory_enabled=memory_enabled,
+                    )
             else:
-                memory_block = await self._memory_block(context)
+                memory_block, used_memory_ids = await self._memory_block(
+                    context,
+                    query_text=effective_query,
+                    project_id=effective_project_id,
+                    session_id=conversation_id,
+                    memory_enabled=memory_enabled,
+                )
+            if diagnostics is not None:
+                diagnostics["used_memory_ids"] = used_memory_ids
             sys_prompt = SYSTEM_PROMPT
             if project_block:
                 sys_prompt = f"{sys_prompt}\n\n{project_block}"

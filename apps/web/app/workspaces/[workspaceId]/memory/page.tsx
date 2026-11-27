@@ -19,6 +19,7 @@ import { Card } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
 import { CardGridSkeleton } from "../../../../components/ui/skeleton";
 import { api, type MemoryItem, type MemoryTier } from "../../../../lib/api/client";
+import { authFetch } from "../../../../lib/auth-client";
 
 const TIERS: {
   id: MemoryTier;
@@ -97,6 +98,40 @@ export default function MemoryPage() {
       });
     },
     onError: () => toast.error("Failed to update memory"),
+  });
+
+  const approveMemory = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/memories/${id}/approve`,
+        { method: "POST" },
+      );
+      if (!res.ok) throw new Error("Approve failed");
+    },
+    onSuccess: () => {
+      toast.success("Memory approved");
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace-memories", workspaceId],
+      });
+    },
+    onError: () => toast.error("Failed to approve memory"),
+  });
+
+  const forgetMemory = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/memories/${id}/forget`,
+        { method: "POST" },
+      );
+      if (!res.ok) throw new Error("Forget failed");
+    },
+    onSuccess: () => {
+      toast.success("Memory forgotten and tombstoned");
+      void queryClient.invalidateQueries({
+        queryKey: ["workspace-memories", workspaceId],
+      });
+    },
+    onError: () => toast.error("Failed to forget memory"),
   });
 
   const deleteMemory = useMutation({
@@ -270,6 +305,16 @@ export default function MemoryPage() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
+                  {(item.status as string) === "candidate" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => approveMemory.mutate(item.id)}
+                    >
+                      Approve
+                    </Button>
+                  ) : null}
                   {editingId !== item.id && item.status === "active" ? (
                     <Button
                       type="button"
@@ -281,6 +326,16 @@ export default function MemoryPage() {
                       }}
                     >
                       Edit
+                    </Button>
+                  ) : null}
+                  {(item.status as string) !== "retracted" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => forgetMemory.mutate(item.id)}
+                    >
+                      Forget
                     </Button>
                   ) : null}
                   <Button

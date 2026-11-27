@@ -15,7 +15,13 @@ from models.execution import ExecutionRun, ExecutionSpan
 from models.graph import Entity, EntityEdge
 from models.invitation import Invitation
 from models.membership import Membership
-from models.memory import WorkspaceMemory
+from models.memory import (
+    MemoryEvidence,
+    MemoryOutbox,
+    MemoryRevision,
+    MemoryTombstone,
+    WorkspaceMemory,
+)
 from models.production import AuditLog, MessageFeedback
 from models.project import (
     Project,
@@ -55,6 +61,10 @@ __all__ = [
     "InvitationStatus",
     "Membership",
     "MembershipRole",
+    "MemoryEvidence",
+    "MemoryOutbox",
+    "MemoryRevision",
+    "MemoryTombstone",
     "Message",
     "MessageFeedback",
     "ModelPrice",

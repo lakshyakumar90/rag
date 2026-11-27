@@ -48,6 +48,7 @@ async def chat(
             request.is_disconnected,
             model=payload.model,
             project_id=payload.project_id,
+            memory_enabled=payload.memory_enabled,
         ):
             yield _sse(event)
 
@@ -79,6 +80,7 @@ async def chat_complete(
         payload.conversation_id,
         model=payload.model,
         project_id=payload.project_id,
+        memory_enabled=payload.memory_enabled,
     )
 
 
