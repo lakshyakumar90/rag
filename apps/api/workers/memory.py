@@ -43,8 +43,11 @@ async def consolidate_turn_memory(
     user_text: str,
     assistant_text: str,
     llm: LLMProvider | None = None,
+    execution_run_id: str | None = None,
 ) -> int:
     """Extract candidate facts/summaries from a turn and reconcile into memory."""
+    from services.execution import ExecutionService, classify_error, current_run_id
+
     factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
     embeddings: EmbeddingProvider | None = ctx.get("embedding_provider")
     candidates = extract_candidate_memories(user_text, assistant_text)
@@ -53,24 +56,58 @@ async def consolidate_turn_memory(
 
     ws_id = uuid.UUID(workspace_id)
     uid = uuid.UUID(user_id)
+    conv_id = uuid.UUID(conversation_id)
     saved = 0
     async with factory() as session:
-        service = MemoryService(session)
-        for tier, content in candidates:
-            vector: list[float] | None = None
-            if embeddings is not None:
-                try:
-                    vector = await embeddings.embed_query(content)
-                except Exception as exc:
-                    logger.debug("Memory embedding skipped: %s", exc)
-            _, created = await service.reconcile_candidate(
-                ws_id,
-                uid,
-                content,
-                tier=tier,
-                embedding=vector,
-                llm=llm,
+        exec_svc = ExecutionService(session)
+        parsed_exec_id = uuid.UUID(execution_run_id) if execution_run_id else None
+        exec_run = await exec_svc.start_run(
+            run_id=parsed_exec_id,
+            operation="memory.consolidate",
+            workspace_id=ws_id,
+            actor_user_id=uid,
+            conversation_id=conv_id,
+            diagnostics={"candidate_count": len(candidates)},
+        )
+        token = current_run_id.set(exec_run.id)
+        try:
+            service = MemoryService(session)
+            for tier, content in candidates:
+                vector: list[float] | None = None
+                if embeddings is not None:
+                    try:
+                        vector = await embeddings.embed_query(content)
+                    except Exception as exc:
+                        logger.debug("Memory embedding skipped: %s", exc)
+                async with exec_svc.span(
+                    run_id=exec_run.id,
+                    operation="memory.reconcile",
+                    diagnostics={"tier": tier},
+                ):
+                    _, created = await service.reconcile_candidate(
+                        ws_id,
+                        uid,
+                        content,
+                        tier=tier,
+                        embedding=vector,
+                        llm=llm,
+                    )
+                if created is not None:
+                    saved += 1
+        except Exception as exc:
+            await exec_svc.finish_run(
+                exec_run,
+                status="failed",
+                error_category=classify_error(exc),
+                diagnostics={"error_type": type(exc).__name__},
             )
-            if created is not None:
-                saved += 1
+            await session.commit()
+            raise
+        else:
+            await exec_svc.finish_run(
+                exec_run, status="succeeded", diagnostics={"saved": saved}
+            )
+            await session.commit()
+        finally:
+            current_run_id.reset(token)
     return saved

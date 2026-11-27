@@ -20,6 +20,11 @@ from schemas import ChatResponse, Citation, SourceRef
 from services.ai_settings import AISettingsService
 from services.confidence import compute_answer_confidence
 from services.conversations import ConversationService
+from services.execution import (
+    ExecutionService,
+    classify_error,
+    current_run_id,
+)
 from services.retrieval import RetrievalService
 from services.workspaces import WorkspaceContext
 from workers.tokenization import count_tokens
@@ -196,165 +201,246 @@ class ChatService:
             context, provider_name, model, conversation
         )
 
-        provider: LLMProvider | None = None
-        if conversation is not None:
-            assert conversations is not None
-            provider = await self._create_provider(context, provider_name)
-            # Follow-ups ("what about the second one?") need a standalone query.
-            effective_query = await conversations.rewrite_query(
-                history, query, provider
-            )
-        else:
-            effective_query = query
-
-        search = await self._retrieval.search(
-            context, effective_query, top_k=top_k, document_ids=document_ids
-        )
-        sources_refs = [
-            self._source_ref(item, number)
-            for number, item in enumerate(search.items, start=1)
-        ]
-        if not search.answerable or not search.items:
-            answer_text = "I don't know"
-            citations: list = []
-            sources = sources_refs
-            usage = None
-            latency = 0
-        else:
-            built = build_context(search.items, settings.prompt_context_token_budget)
-            if not built.sources:
-                answer_text = "I don't know"
-                citations, sources, usage, latency = [], sources_refs, None, 0
-            else:
-                memory_block = await self._memory_block(context)
-                sys_prompt = (
-                    f"{SYSTEM_PROMPT}\n\n{memory_block}"
-                    if memory_block
-                    else SYSTEM_PROMPT
-                )
-                messages = [ChatMessage(role="system", content=sys_prompt)]
-                if conversation is not None:
-                    assert conversations is not None
-                    for item in conversations.truncate_history(history):
-                        if item.role in ("user", "assistant"):
-                            messages.append(
-                                ChatMessage(role=item.role, content=item.content)
-                            )
-                messages.append(
-                    ChatMessage(
-                        role="user",
-                        content=f"Question: {effective_query}\n\n{built.text}",
-                    )
-                )
-                if provider is None:
-                    provider = await self._create_provider(context, provider_name)
-                started = time.monotonic()
-                try:
-                    completion = await provider.complete(
-                        messages,
-                        max_tokens=settings.chat_max_tokens,
-                        **_model_options(provider, "complete", model),
-                    )
-                finally:
-                    latency = int((time.monotonic() - started) * 1000)
-                answer_text = completion.text
-                usage = completion.usage
-                sources = [
-                    SourceRef(
-                        number=source.number,
-                        chunk_id=source.chunk_id,
-                        document_id=source.document_id,
-                        filename=source.filename,
-                        page_number=source.page_number,
-                        heading_path=source.heading_path,
-                    )
-                    for source in built.sources
-                ]
-                citations = [
-                    Citation(
-                        number=citation.number,
-                        chunk_id=citation.chunk_id,
-                        document_id=citation.document_id,
-                        filename=citation.filename,
-                        page_number=citation.page_number,
-                        heading_path=citation.heading_path,
-                    )
-                    for citation in parse_citations(answer_text, built.sources)
-                ]
-
-        new_title: str | None = None
-        if (
-            conversation is not None
-            and conversations is not None
-            and provider is not None
-            and not history
-            and conversation.title == "New conversation"
-        ):
-            new_title = await conversations.generate_title(query, provider)
-
-        if provider is not None:
-            close = getattr(provider, "close", None)
-            if close:
-                await close()
-
-        is_answerable = answer_text != "I don't know"
-        confidence = await compute_answer_confidence(
-            answer=answer_text,
-            answerable=is_answerable,
-            search_items=search.items,
-            valid_source_numbers={s.number for s in sources},
-        )
-        diagnostics = {
-            "rewritten_query": effective_query,
-            "retrieval_ms": search.retrieval_ms,
-            "reranked": search.reranked,
-            "cache_hit": search.cache_hit,
-            "chunks": [
-                {
-                    "chunk_id": str(item.chunk_id),
-                    "filename": item.filename,
-                    "page_number": item.page_number,
-                    "dense_rank": item.dense_rank,
-                    "lexical_rank": item.lexical_rank,
-                    "rrf_score": item.rrf_score,
-                    "rerank_score": item.rerank_score,
-                    "score": item.score,
-                }
-                for item in search.items
-            ],
-        }
-        if conversation is not None and conversations is not None:
-            await self._persist(
-                conversations,
-                conversation,
-                query,
-                answer_text,
-                provider_name,
-                citations,
-                usage,
-                latency,
-                new_title,
-                answerable=is_answerable,
+        session = getattr(self._retrieval, "_session", None)
+        exec_svc = ExecutionService(session) if session is not None else None
+        run = (
+            await exec_svc.start_run(
+                operation="chat.complete",
+                workspace_id=context.workspace.id,
+                actor_user_id=context.user.id,
+                conversation_id=conversation_id,
+                provider=provider_name,
                 model=model,
+            )
+            if exec_svc is not None
+            else None
+        )
+        run_token = current_run_id.set(run.id) if run is not None else None
+        provider: LLMProvider | None = None
+        try:
+            if conversation is not None:
+                assert conversations is not None
+                provider = await self._create_provider(context, provider_name)
+                # Follow-ups ("what about the second one?") need a standalone query.
+                if exec_svc is not None and run is not None:
+                    async with exec_svc.span(
+                        run_id=run.id,
+                        operation="rewrite",
+                        provider=provider_name,
+                        model=model,
+                    ):
+                        effective_query = await conversations.rewrite_query(
+                            history, query, provider
+                        )
+                else:
+                    effective_query = await conversations.rewrite_query(
+                        history, query, provider
+                    )
+            else:
+                effective_query = query
+
+            if exec_svc is not None and run is not None:
+                async with exec_svc.span(run_id=run.id, operation="retrieve"):
+                    search = await self._retrieval.search(
+                        context, effective_query, top_k=top_k, document_ids=document_ids
+                    )
+            else:
+                search = await self._retrieval.search(
+                    context, effective_query, top_k=top_k, document_ids=document_ids
+                )
+            sources_refs = [
+                self._source_ref(item, number)
+                for number, item in enumerate(search.items, start=1)
+            ]
+            if not search.answerable or not search.items:
+                answer_text = "I don't know"
+                citations: list = []
+                sources = sources_refs
+                usage = None
+                latency = 0
+            else:
+                built = build_context(
+                    search.items, settings.prompt_context_token_budget
+                )
+                if not built.sources:
+                    answer_text = "I don't know"
+                    citations, sources, usage, latency = [], sources_refs, None, 0
+                else:
+                    if exec_svc is not None and run is not None:
+                        async with exec_svc.span(
+                            run_id=run.id, operation="memory.retrieve"
+                        ):
+                            memory_block = await self._memory_block(context)
+                    else:
+                        memory_block = await self._memory_block(context)
+                    sys_prompt = (
+                        f"{SYSTEM_PROMPT}\n\n{memory_block}"
+                        if memory_block
+                        else SYSTEM_PROMPT
+                    )
+                    messages = [ChatMessage(role="system", content=sys_prompt)]
+                    if conversation is not None:
+                        assert conversations is not None
+                        for item in conversations.truncate_history(history):
+                            if item.role in ("user", "assistant"):
+                                messages.append(
+                                    ChatMessage(role=item.role, content=item.content)
+                                )
+                    messages.append(
+                        ChatMessage(
+                            role="user",
+                            content=f"Question: {effective_query}\n\n{built.text}",
+                        )
+                    )
+                    if provider is None:
+                        provider = await self._create_provider(context, provider_name)
+                    started = time.monotonic()
+                    try:
+                        if exec_svc is not None and run is not None:
+                            async with exec_svc.span(
+                                run_id=run.id,
+                                operation="generate",
+                                provider=provider_name,
+                                model=model,
+                            ):
+                                completion = await provider.complete(
+                                    messages,
+                                    max_tokens=settings.chat_max_tokens,
+                                    **_model_options(provider, "complete", model),
+                                )
+                        else:
+                            completion = await provider.complete(
+                                messages,
+                                max_tokens=settings.chat_max_tokens,
+                                **_model_options(provider, "complete", model),
+                            )
+                    finally:
+                        latency = int((time.monotonic() - started) * 1000)
+                    answer_text = completion.text
+                    usage = completion.usage
+                    sources = [
+                        SourceRef(
+                            number=source.number,
+                            chunk_id=source.chunk_id,
+                            document_id=source.document_id,
+                            filename=source.filename,
+                            page_number=source.page_number,
+                            heading_path=source.heading_path,
+                        )
+                        for source in built.sources
+                    ]
+                    citations = [
+                        Citation(
+                            number=citation.number,
+                            chunk_id=citation.chunk_id,
+                            document_id=citation.document_id,
+                            filename=citation.filename,
+                            page_number=citation.page_number,
+                            heading_path=citation.heading_path,
+                        )
+                        for citation in parse_citations(answer_text, built.sources)
+                    ]
+
+            new_title: str | None = None
+            if (
+                conversation is not None
+                and conversations is not None
+                and provider is not None
+                and not history
+                and conversation.title == "New conversation"
+            ):
+                new_title = await conversations.generate_title(query, provider)
+
+            is_answerable = answer_text != "I don't know"
+            confidence = await compute_answer_confidence(
+                answer=answer_text,
+                answerable=is_answerable,
+                search_items=search.items,
+                valid_source_numbers={s.number for s in sources},
+            )
+            diagnostics = {
+                "rewritten_query": effective_query,
+                "retrieval_ms": search.retrieval_ms,
+                "reranked": search.reranked,
+                "cache_hit": search.cache_hit,
+                "chunks": [
+                    {
+                        "chunk_id": str(item.chunk_id),
+                        "filename": item.filename,
+                        "page_number": item.page_number,
+                        "dense_rank": item.dense_rank,
+                        "lexical_rank": item.lexical_rank,
+                        "rrf_score": item.rrf_score,
+                        "rerank_score": item.rerank_score,
+                        "score": item.score,
+                    }
+                    for item in search.items
+                ],
+            }
+            if conversation is not None and conversations is not None:
+                await self._persist(
+                    conversations,
+                    conversation,
+                    query,
+                    answer_text,
+                    provider_name,
+                    citations,
+                    usage,
+                    latency,
+                    new_title,
+                    answerable=is_answerable,
+                    model=model,
+                    confidence_score=confidence.score,
+                    confidence_level=confidence.level,
+                    confidence_breakdown=confidence.breakdown,
+                    retrieval_diagnostics=diagnostics,
+                )
+            if exec_svc is not None and run is not None:
+                await exec_svc.finish_run(
+                    run,
+                    status="succeeded",
+                    diagnostics={
+                        "answerable": is_answerable,
+                        "cache_hit": search.cache_hit,
+                        "reranked": search.reranked,
+                        "source_count": len(sources),
+                    },
+                )
+                if conversation is None and hasattr(session, "commit"):
+                    await session.commit()
+
+            return ChatResponse(
+                answer=answer_text,
+                answerable=is_answerable,
+                provider=provider_name,
+                model=model,
+                citations=citations,
+                sources=sources,
+                conversation_id=conversation_id,
                 confidence_score=confidence.score,
                 confidence_level=confidence.level,
                 confidence_breakdown=confidence.breakdown,
                 retrieval_diagnostics=diagnostics,
+                run_id=run.id if run is not None else None,
             )
-
-        return ChatResponse(
-            answer=answer_text,
-            answerable=is_answerable,
-            provider=provider_name,
-            model=model,
-            citations=citations,
-            sources=sources,
-            conversation_id=conversation_id,
-            confidence_score=confidence.score,
-            confidence_level=confidence.level,
-            confidence_breakdown=confidence.breakdown,
-            retrieval_diagnostics=diagnostics,
-        )
+        except Exception as exc:
+            if exec_svc is not None and run is not None:
+                await exec_svc.finish_run(
+                    run,
+                    status="failed",
+                    error_category=classify_error(exc),
+                    diagnostics={"error_type": type(exc).__name__},
+                )
+                if hasattr(session, "commit"):
+                    await session.commit()
+            raise
+        finally:
+            if run_token is not None:
+                current_run_id.reset(run_token)
+            if provider is not None:
+                close = getattr(provider, "close", None)
+                if close:
+                    await close()
 
     async def _persist(
         self,
@@ -462,24 +548,71 @@ class ChatService:
             context, provider_name, model, conversation
         )
 
+        session = getattr(self._retrieval, "_session", None)
+        exec_svc = ExecutionService(session) if session is not None else None
+        run = (
+            await exec_svc.start_run(
+                operation="chat.stream",
+                workspace_id=context.workspace.id,
+                actor_user_id=context.user.id,
+                conversation_id=conversation_id,
+                provider=provider_name,
+                model=model,
+            )
+            if exec_svc is not None
+            else None
+        )
+        run_id_str = str(run.id) if run is not None else None
+        run_token = current_run_id.set(run.id) if run is not None else None
+        terminal_status = "succeeded"
+        error_category: str | None = None
+        cancel_reason: str | None = None
+        run_diag: dict = {}
+
         try:
             if conversation is not None and conversations is not None:
                 provider = await self._create_provider(context, provider_name)
-                effective_query = await conversations.rewrite_query(
-                    history, query, provider
-                )
+                if exec_svc is not None and run is not None:
+                    async with exec_svc.span(
+                        run_id=run.id,
+                        operation="rewrite",
+                        provider=provider_name,
+                        model=model,
+                    ):
+                        effective_query = await conversations.rewrite_query(
+                            history, query, provider
+                        )
+                else:
+                    effective_query = await conversations.rewrite_query(
+                        history, query, provider
+                    )
             else:
                 effective_query = query
 
-            search = await self._retrieval.search(
-                context, effective_query, top_k=top_k, document_ids=document_ids
-            )
+            if exec_svc is not None and run is not None:
+                async with exec_svc.span(run_id=run.id, operation="retrieve"):
+                    search = await self._retrieval.search(
+                        context, effective_query, top_k=top_k, document_ids=document_ids
+                    )
+            else:
+                search = await self._retrieval.search(
+                    context, effective_query, top_k=top_k, document_ids=document_ids
+                )
             sources = [
                 self._source_ref(item, number)
                 for number, item in enumerate(search.items, start=1)
             ]
-            yield {"type": "sources", "sources": [s.model_dump() for s in sources]}
+            sources_event: dict = {
+                "type": "sources",
+                "sources": [s.model_dump() for s in sources],
+            }
+            if run_id_str is not None:
+                sources_event["run_id"] = run_id_str
+            yield sources_event
             if is_disconnected and await is_disconnected():
+                terminal_status = "disconnected"
+                error_category = "client_disconnect"
+                run_diag["persisted_on_disconnect"] = conversation is not None
                 return
 
             diagnostics = {
@@ -517,7 +650,7 @@ class ChatService:
                     "confidence_breakdown": confidence_result.breakdown,
                     "retrieval_diagnostics": diagnostics,
                 }
-                yield {
+                done_event: dict = {
                     "type": "done",
                     "answer": final_text,
                     "citations": [],
@@ -526,13 +659,23 @@ class ChatService:
                     "provider": provider_name,
                     "model": model,
                 }
+                if run_id_str is not None:
+                    done_event["run_id"] = run_id_str
+                yield done_event
+                run_diag.update(
+                    {
+                        "answerable": False,
+                        "cache_hit": search.cache_hit,
+                        "source_count": len(sources),
+                    }
+                )
                 return
 
             built = build_context(search.items, settings.prompt_context_token_budget)
             if not built.sources:
                 final_text = "I don't know"
                 yield {"type": "token", "text": final_text}
-                yield {
+                done_event = {
                     "type": "done",
                     "answer": final_text,
                     "citations": [],
@@ -541,9 +684,17 @@ class ChatService:
                     "provider": provider_name,
                     "model": model,
                 }
+                if run_id_str is not None:
+                    done_event["run_id"] = run_id_str
+                yield done_event
+                run_diag.update({"answerable": False, "source_count": len(sources)})
                 return
 
-            memory_block = await self._memory_block(context)
+            if exec_svc is not None and run is not None:
+                async with exec_svc.span(run_id=run.id, operation="memory.retrieve"):
+                    memory_block = await self._memory_block(context)
+            else:
+                memory_block = await self._memory_block(context)
             sys_prompt = (
                 f"{SYSTEM_PROMPT}\n\n{memory_block}" if memory_block else SYSTEM_PROMPT
             )
@@ -573,6 +724,16 @@ class ChatService:
 
             started = time.monotonic()
             stopped = False
+            gen_span = (
+                await exec_svc.start_span(
+                    run_id=run.id,
+                    operation="generate",
+                    provider=provider_name,
+                    model=model,
+                )
+                if exec_svc is not None and run is not None
+                else None
+            )
             stream = provider.stream(
                 messages,
                 max_tokens=settings.chat_max_tokens,
@@ -590,6 +751,28 @@ class ChatService:
                         usage = event
                     elif isinstance(event, Error):
                         raise RuntimeError(event.message)
+            except asyncio.CancelledError:
+                if exec_svc is not None and gen_span is not None:
+                    await exec_svc.finish_span(
+                        gen_span, status="cancelled", error_category="cancelled"
+                    )
+                raise
+            except Exception as exc:
+                if exec_svc is not None and gen_span is not None:
+                    await exec_svc.finish_span(
+                        gen_span,
+                        status="failed",
+                        error_category=classify_error(exc),
+                        diagnostics={"error_type": type(exc).__name__},
+                    )
+                raise
+            else:
+                if exec_svc is not None and gen_span is not None:
+                    await exec_svc.finish_span(
+                        gen_span,
+                        status="disconnected" if stopped else "succeeded",
+                        error_category="client_disconnect" if stopped else None,
+                    )
             finally:
                 aclose = getattr(stream, "aclose", None)
                 if aclose:
@@ -599,6 +782,9 @@ class ChatService:
             final_text = "".join(collected) or "I don't know"
             answerable = final_text != "I don't know"
             if stopped:
+                terminal_status = "disconnected"
+                error_category = "client_disconnect"
+                run_diag["persisted_on_disconnect"] = conversation is not None
                 return
             citations = [
                 Citation(
@@ -625,7 +811,7 @@ class ChatService:
                 "confidence_breakdown": confidence_result.breakdown,
                 "retrieval_diagnostics": diagnostics,
             }
-            yield {
+            done_event = {
                 "type": "done",
                 "answer": final_text,
                 "citations": [
@@ -648,12 +834,32 @@ class ChatService:
                 "provider": provider_name,
                 "model": model,
             }
+            if run_id_str is not None:
+                done_event["run_id"] = run_id_str
+            yield done_event
+            run_diag.update(
+                {
+                    "answerable": answerable,
+                    "cache_hit": search.cache_hit,
+                    "reranked": search.reranked,
+                    "source_count": len(sources),
+                }
+            )
         except asyncio.CancelledError:
             final_text = "".join(collected)
+            terminal_status = "cancelled"
+            error_category = "cancelled"
+            cancel_reason = "stream_cancelled"
             raise
         except Exception as exc:
             final_text = "".join(collected)
-            yield {"type": "error", "message": str(exc)}
+            terminal_status = "failed"
+            error_category = classify_error(exc)
+            run_diag["error_type"] = type(exc).__name__
+            err_event: dict = {"type": "error", "message": str(exc)}
+            if run_id_str is not None:
+                err_event["run_id"] = run_id_str
+            yield err_event
         finally:
             if provider is not None:
                 close = getattr(provider, "close", None)
@@ -684,6 +890,18 @@ class ChatService:
                     ),
                     retrieval_diagnostics=diagnostics,
                 )
+            if exec_svc is not None and run is not None:
+                await exec_svc.finish_run(
+                    run,
+                    status=terminal_status,
+                    error_category=error_category,
+                    cancel_reason=cancel_reason,
+                    diagnostics=run_diag or None,
+                )
+                if conversation is None and hasattr(session, "commit"):
+                    await session.commit()
+            if run_token is not None:
+                current_run_id.reset(run_token)
             if cancel_watcher is not None:
                 cancel_watcher.cancel()
             if conversation is not None:

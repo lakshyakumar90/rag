@@ -459,8 +459,12 @@ async def _record_failure(
             await session.commit()
 
 
-async def ingest_document(ctx: dict, document_id: str) -> None:
+async def ingest_document(
+    ctx: dict, document_id: str, *, execution_run_id: str | None = None
+) -> None:
     """ARQ task: ingest a document, retrying transient failures with backoff."""
+    from services.execution import current_run_id
+
     settings = get_settings()
     factory: async_sessionmaker[AsyncSession] = ctx["session_factory"]
     storage: StorageClient = ctx["storage_client"]
@@ -479,6 +483,11 @@ async def ingest_document(ctx: dict, document_id: str) -> None:
         bool(indexer and indexer.enabled),
     )
     token = _indexer_var.set(indexer)
+    run_token = (
+        current_run_id.set(uuid.UUID(execution_run_id))
+        if execution_run_id
+        else None
+    )
 
     try:
         # Enforce a timeout inside the task so it is caught by the retry/failure
@@ -504,4 +513,6 @@ async def ingest_document(ctx: dict, document_id: str) -> None:
         backoff = settings.ingest_retry_backoff_seconds * (2 ** (attempt - 1))
         raise Retry(defer=backoff) from exc
     finally:
+        if run_token is not None:
+            current_run_id.reset(run_token)
         _indexer_var.reset(token)

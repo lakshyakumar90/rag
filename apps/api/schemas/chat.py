@@ -52,3 +52,4 @@ class ChatResponse(BaseModel):
     confidence_level: str | None = None
     confidence_breakdown: dict | None = None
     retrieval_diagnostics: dict | None = None
+    run_id: uuid.UUID | None = None

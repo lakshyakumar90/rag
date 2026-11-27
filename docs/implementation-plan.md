@@ -81,11 +81,11 @@ Dependency: phase 0 checkpoint. Deliver in small independently tested commits.
 - [x] 1.1 Fix input/output token totals with DB aggregation; preserve fields and
   historical counts; update UI total and separate inputs/outputs. Test workspace
   isolation, empty data, estimated counts and exclusion of user-message tokens.
-- [ ] 1.2 Add durable `execution_runs` and `execution_spans`: actor/workspace,
+- [x] 1.2 Add durable `execution_runs` and `execution_spans`: actor/workspace,
   conversation/message, parent span, operation, provider/model, versions, timing,
   status, error category, cancellation and redacted diagnostics. Propagate a run
   ID through SSE and queued work, without logging credentials or raw text by default.
-- [ ] 1.3 Instrument rewriting, retrieval, reranking, generation, tools, memory
+- [x] 1.3 Instrument rewriting, retrieval, reranking, generation, tools, memory
   and eval calls. Record terminal state for success, failure, disconnect and retry.
   Keep client disconnect semantics explicit: cancellation vs background completion.
 - [ ] 1.4 Add append-only `usage_events` keyed by attempt/event id and run/span:
@@ -340,6 +340,18 @@ remain deferred until evidence justifies them.
   `pnpm -C apps/web lint` -> failed with 2 pre-existing warnings in
   `apps/web/next.config.js` (`RAG_NATIVE_WEB` not in `turbo.json`, `process` `no-undef`).
   Next: 1.2 durable `execution_runs` and `execution_spans`.
+- 2026-11-27: implemented 1.2 and 1.3. Added `ExecutionRun` and `ExecutionSpan`
+  ORM models (`models/execution.py`) and Alembic migration `c3d4e5f6a7b8`. Added
+  `ExecutionService`, `current_run_id`/`current_span_id` contextvars, and
+  `redact_diagnostics` (`services/execution.py`). Instrumented `ChatService`
+  (`answer` + `stream_answer` with `run_id` in SSE and `ChatResponse`, plus
+  explicit `disconnected`/`cancelled`/`failed`/`succeeded` terminal states),
+  `RetrievalService._rerank`, `AgentService.run`, `workers/evals.py`,
+  `workers/memory.py`, `workers/ingest.py`, and `ArqJobQueue`.
+  Verification: `pytest apps/api/tests/test_execution_runs.py apps/api/tests/test_agent.py apps/api/tests/test_evals.py apps/api/tests/test_memory.py -q`
+  -> 16 passed; `ruff check` on all changed files -> passed; `alembic heads` ->
+  `c3d4e5f6a7b8 (head)`. Postgres integration tests not run (Docker daemon unavailable).
+  Next: 1.4 append-only `usage_events` and 1.5 `model_prices`.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

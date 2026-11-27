@@ -18,6 +18,7 @@ from providers.llm.types import ChatMessage
 from schemas import AgentRequest
 from services.agent_tools import AgentTools
 from services.ai_settings import AISettingsService
+from services.execution import ExecutionService, classify_error, current_run_id
 from services.retrieval import RetrievalService
 from services.workspaces import WorkspaceContext
 
@@ -113,19 +114,45 @@ class AgentService:
             if on_event is not None:
                 await on_event(event)
 
+        exec_svc = ExecutionService(self._session)
+        run = await exec_svc.start_run(
+            operation="agent.run",
+            workspace_id=context.workspace.id,
+            actor_user_id=context.user.id,
+            conversation_id=request.conversation_id,
+            provider=provider_name,
+            model=model,
+            diagnostics={"max_steps": max_steps},
+        )
+        run_token = current_run_id.set(run.id)
+        terminal_status = "succeeded"
+        error_category: str | None = None
+        cancel_reason: str | None = None
+
         try:
             while steps <= max_steps:
                 if is_disconnected and await is_disconnected():
                     answer = ""
+                    terminal_status = "disconnected"
+                    error_category = "client_disconnect"
                     break
                 if time.monotonic() >= deadline:
                     answer = "I ran out of time before finishing."
+                    terminal_status = "failed"
+                    error_category = "timeout"
                     break
-                completion = await provider.complete(
-                    messages,
-                    max_tokens=settings.chat_max_tokens,
-                    **({"model": model} if model else {}),
-                )
+                async with exec_svc.span(
+                    run_id=run.id,
+                    operation="generate",
+                    provider=provider_name,
+                    model=model,
+                    attempt=steps + 1,
+                ):
+                    completion = await provider.complete(
+                        messages,
+                        max_tokens=settings.chat_max_tokens,
+                        **({"model": model} if model else {}),
+                    )
                 text = completion.text.strip()
                 plan = self._parse_plan(text)
                 if plan is None:
@@ -139,9 +166,15 @@ class AgentService:
                         evidence = "\n".join(
                             m.content for m in messages if m.role == "user"
                         )
-                        answer = await self_critique_answer(
-                            request.query, draft, evidence, llm=provider
-                        )
+                        async with exec_svc.span(
+                            run_id=run.id,
+                            operation="critique",
+                            provider=provider_name,
+                            model=model,
+                        ):
+                            answer = await self_critique_answer(
+                                request.query, draft, evidence, llm=provider
+                            )
                     else:
                         answer = draft
                     break
@@ -157,6 +190,11 @@ class AgentService:
                         "step": steps,
                         "detail": json.dumps(plan.get("arguments") or {})[:300],
                     }
+                )
+                tool_span = await exec_svc.start_span(
+                    run_id=run.id,
+                    operation=f"tool.{tool}",
+                    attempt=steps,
                 )
                 try:
                     args = plan.get("arguments") or {}
@@ -182,6 +220,14 @@ class AgentService:
                 except Exception as exc:  # noqa: BLE001 - tool failure is a result
                     logger.warning("agent tool %s failed: %s", tool, exc)
                     payload = {"error": str(exc)[:300]}
+                    await exec_svc.finish_span(
+                        tool_span,
+                        status="failed",
+                        error_category=classify_error(exc),
+                        diagnostics={"error_type": type(exc).__name__},
+                    )
+                else:
+                    await exec_svc.finish_span(tool_span, status="succeeded")
                 new_citations = self._collect(payload, len(citations))
                 citations.extend(new_citations)
                 await emit(
@@ -209,7 +255,26 @@ class AgentService:
                         ),
                     )
                 )
+        except asyncio.CancelledError:
+            terminal_status = "cancelled"
+            error_category = "cancelled"
+            cancel_reason = "agent_cancelled"
+            raise
+        except Exception as exc:
+            terminal_status = "failed"
+            error_category = classify_error(exc)
+            raise
         finally:
+            await exec_svc.finish_run(
+                run,
+                status=terminal_status,
+                error_category=error_category,
+                cancel_reason=cancel_reason,
+                diagnostics={"steps": steps, "tools": used},
+            )
+            if hasattr(self._session, "commit"):
+                await self._session.commit()
+            current_run_id.reset(run_token)
             close = getattr(provider, "close", None)
             if close:
                 await close()
@@ -222,6 +287,7 @@ class AgentService:
             "steps": steps,
             "tools": used,
             "conversation_id": request.conversation_id,
+            "run_id": str(run.id),
         }
         await emit({"type": "done", **result})
         return result

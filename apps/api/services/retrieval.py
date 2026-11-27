@@ -270,6 +270,23 @@ class RetrievalService:
     ) -> tuple[list[ScoredChunk], bool]:
         if self._reranker is None or not self._reranker.enabled or not items:
             return items, False
+        from services.execution import ExecutionService, current_run_id
+
+        run_id = current_run_id.get()
+        exec_svc = (
+            ExecutionService(self._session)
+            if run_id is not None and self._session is not None
+            else None
+        )
+        span = (
+            await exec_svc.start_span(
+                run_id=run_id,
+                operation="rerank",
+                diagnostics={"candidate_count": len(items)},
+            )
+            if exec_svc is not None and run_id is not None
+            else None
+        )
         try:
             scores = await self._reranker.rerank(
                 query, [item.content for item in items]
@@ -277,7 +294,18 @@ class RetrievalService:
         except Exception as exc:
             # Reranking is an enhancement; a failing service must not break search.
             logger.warning("reranking failed, using fused ranking: %s", exc)
+            if exec_svc is not None and span is not None:
+                await exec_svc.finish_span(
+                    span,
+                    status="failed",
+                    error_category="provider_error",
+                    diagnostics={"fallback": "fused"},
+                )
             return items, False
+        if exec_svc is not None and span is not None:
+            await exec_svc.finish_span(
+                span, status="succeeded", diagnostics={"scored_count": len(scores)}
+            )
         reranked = []
         for score in sorted(scores, key=lambda item: item.score, reverse=True):
             if 0 <= score.index < len(items):

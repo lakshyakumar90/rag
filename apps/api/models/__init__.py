@@ -5,6 +5,7 @@ from models.conversation import Conversation, Message
 from models.document import Document, DocumentChunk
 from models.enums import DocumentStatus, InvitationStatus, MembershipRole
 from models.evals import EvalCase, EvalDataset, EvalResult, EvalRun
+from models.execution import ExecutionRun, ExecutionSpan
 from models.graph import Entity, EntityEdge
 from models.invitation import Invitation
 from models.membership import Membership
@@ -33,6 +34,8 @@ __all__ = [
     "EvalDataset",
     "EvalResult",
     "EvalRun",
+    "ExecutionRun",
+    "ExecutionSpan",
     "Invitation",
     "InvitationStatus",
     "Membership",
