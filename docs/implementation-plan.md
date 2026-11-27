@@ -267,7 +267,7 @@ expired approvals cannot execute. Rollback: stop action dispatch; retain audit t
 
 - [ ] 8.1 Run a repeated-use pilot with target teams. Track activation, accepted
   deliverables, useful memory recall, completion, repeat use, cost and failure types.
-- [ ] 8.2 Exercise tenant isolation, prompt injection, encrypted-secret handling,
+- [x] 8.2 Exercise tenant isolation, prompt injection, encrypted-secret handling,
   deletion/export, rate/budget limits, backup restoration and worker recovery.
 - [ ] 8.3 Benchmark representative corpora and selective ACL filters: recall, p50/p95
   latency, ingestion throughput, concurrency, RAM, index size and operating cost.
@@ -470,6 +470,16 @@ remain deferred until evidence justifies them.
   Removed the duplicate columns from `Document` (keeping them on `DocumentChunk`)
   and re-ran `pytest apps/api/tests/test_postgres_integration.py -q` -> 5 passed
   against real PostgreSQL + pgvector (`alembic upgrade head` verified end-to-end).
+- 2026-11-27: expanded `apps/api/tests/test_phase8_hardening.py` with prompt
+  injection escaping, budget hard-stop, and worker checkpoint recovery (8.2).
+  Verification: `pnpm -C apps/web build` -> passed (TypeScript + Next.js 16.3.8
+  production build across all routes including `/workspaces/[workspaceId]/projects`);
+  `ruff check apps/api/tests/test_phase8_hardening.py` -> passed;
+  full `pytest apps/api/tests -q` with clean env overrides (`REFRESH_COOKIE_SECURE=true`,
+  `ENABLE_CLI_PROVIDERS=false`, `LLM_PROVIDER=ollama`, `LOCAL_MODE_ENABLED=false`)
+  -> **264 passed** (0 failed, including real PostgreSQL + pgvector integration).
+  Remaining items (8.1, 8.3, 8.4, 8.5) require live team pilot usage and
+  production corpus benchmarking.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
