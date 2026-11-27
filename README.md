@@ -233,14 +233,12 @@ The [decision log](docs/decisions.md) and [architecture](docs/architecture.md) t
 
 ## Full local stack (including the web UI)
 
-The dev Compose file now builds and runs all seven services: Postgres, Redis,
-S3 storage, Ollama, Qdrant, the FastAPI API, the ARQ worker and the Next.js web
-app. If ports are already taken, override the host ports:
+The dev Compose file (`docker-compose.yml`) runs Postgres, Redis, LocalStack S3 (`minio` + `minio-create-bucket`), Qdrant, `migrate`, `worker`, `worker-ocr`, and the Next.js `web` app. Ollama runs on the host (`http://host.docker.internal:11434` from containers), and by default the API runs natively on Windows via `scripts/run-api-native.ps1` so host CLI providers and `WindowsSelectorEventLoopPolicy` work; pass `--profile docker-api` to run `api` in Docker instead. If ports are already taken, override the host ports:
 
 ```bash
-API_PORT=18000 OLLAMA_PORT=11435 WEB_PORT=3000 \
+API_PORT=18000 WEB_PORT=3000 \
 NEXT_PUBLIC_API_BASE_URL=http://localhost:18000/api/v1 \
-docker compose up -d --build
+docker compose --profile docker-api up -d --build
 docker compose ps        # all services healthy
 ```
 

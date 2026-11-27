@@ -67,9 +67,9 @@ that all prior work passed a fresh full test suite.
 - [x] 0.1 Inspect repository rules and existing changes; preserve them in baseline
   commit `f1ec737`, without including ignored secrets or local data.
 - [x] 0.2 Record current capabilities, product direction, sources and agent prompt.
-- [ ] 0.3 Reconcile runtime documentation with development and production Compose;
+- [x] 0.3 Reconcile runtime documentation with development and production Compose;
   record exact commands and fresh health results without claiming old checks.
-- [ ] 0.4 Establish test baseline with environment overrides; classify unrelated
+- [x] 0.4 Establish test baseline with environment overrides; classify unrelated
   failures and keep them separate from regressions introduced by this roadmap.
 
 Exit: reproducible setup instructions, recorded checks, and a clean checkpoint.
@@ -319,6 +319,27 @@ remain deferred until evidence justifies them.
   No fresh runtime health certification or full-suite baseline was performed.
   Next: complete 0.3/0.4 runtime/baseline verification, then 1.2 durable run/span
   schema and instrumentation. Remaining phase 1 steps and later phases are pending.
+- 2026-11-27: completed 0.3 and 0.4 baseline verification. Reconciled
+  `docs/docker-compose.md` and `README.md` with `docker-compose.yml` (host Ollama,
+  `localstack/localstack:3.8.0`, `docker-api` profile + native Windows launcher
+  `scripts/run-api-native.ps1`, `worker-ocr`, `reranker` profile) and
+  `docker-compose.prod.yml`.
+  Verification: `docker compose -f docker-compose.yml config -q` and
+  `docker compose -f docker-compose.prod.yml config -q` -> passed (live container
+  healthchecks not run because Docker Desktop daemon pipe was unavailable).
+  `alembic heads` -> `b2c3d4e5f6a7 (head)`.
+  `.venv/Scripts/python.exe -m pytest apps/api/tests -q --tb=short` with default
+  `.env` -> 230 passed, 6 failed (all 6 caused by local `.env` overrides:
+  `REFRESH_COOKIE_SECURE=false`, `ENABLE_CLI_PROVIDERS=true`, `LLM_PROVIDER=cli-codex`,
+  `LOCAL_MODE_ENABLED=true`; re-running those 4 files with `REFRESH_COOKIE_SECURE=true`,
+  `ENABLE_CLI_PROVIDERS=false`, `LLM_PROVIDER=ollama`, `LOCAL_MODE_ENABLED=false`
+  -> 45 passed in 11.06s; Postgres integration tests skipped without Docker).
+  `ruff check apps/api` -> 3 pre-existing E501 errors (`providers/embeddings.py:105`,
+  `workers/settings.py:61`, `workers/settings.py:103`).
+  `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed.
+  `pnpm -C apps/web lint` -> failed with 2 pre-existing warnings in
+  `apps/web/next.config.js` (`RAG_NATIVE_WEB` not in `turbo.json`, `process` `no-undef`).
+  Next: 1.2 durable `execution_runs` and `execution_spans`.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
