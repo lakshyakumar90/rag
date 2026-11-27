@@ -1,84 +1,60 @@
 ---
 name: RAG Workspace
-description: A quiet instrument panel for grounded document questions
+description: A card-led instrument panel for grounded document answers
 colors:
-  light-bg: "#faf9f6"
+  light-bg: "#f6f7f9"
   dark-bg: "#000000"
   surface: "#ffffff"
   surface-dark: "#0a0a0a"
   raised-dark: "#141414"
-  ink: "#111110"
-  ink-dark: "#f5f5f3"
-  muted: "#61605a"
-  muted-dark: "#9a9a95"
-  border: "#dedcd5"
-  border-dark: "#262626"
-  signal: "#2049d8"
-  signal-dark: "#7ea6ff"
-  success: "#16803c"
-  success-dark: "#62c98a"
-  warning: "#a5660b"
-  warning-dark: "#e2b45c"
-  destructive: "#c22b22"
-  destructive-dark: "#ff7b70"
+  ink: "#15171c"
+  ink-dark: "#ffffff"
+  muted: "#626a78"
+  muted-dark: "#a3a3a3"
+  border: "#e4e7ed"
+  border-dark: "#2b2b2b"
+  accent: "#4f46e5"
+  accent-dark: "#ffffff"
+  success: "#177245"
+  warning: "#a35b06"
+  destructive: "#c3332a"
+  tile-blue: "#2f6fed"
+  tile-violet: "#7c4ddb"
+  tile-amber: "#b8730d"
+  tile-green: "#16805a"
+  tile-rose: "#cf4568"
+  tile-slate: "#5b6575"
+  tile-blue-dark: "#e5e5e5"
+  tile-violet-dark: "#d4d4d4"
+  tile-amber-dark: "#c4c4c4"
+  tile-green-dark: "#b4b4b4"
+  tile-rose-dark: "#a3a3a3"
+  tile-slate-dark: "#8a8a8a"
 typography:
-  micro:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "10px"
-    fontWeight: 500
-  caption:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "11px"
-    fontWeight: 500
-  label:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "12px"
-    fontWeight: 500
-  body:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.5
-    letterSpacing: "-0.01em"
-  section:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 600
-  subtitle:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "15px"
-    fontWeight: 600
-  headline:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "22px"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.025em"
-  auth-title:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "24px"
-    fontWeight: 600
-    letterSpacing: "-0.03em"
-  title:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "26px"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.025em"
-  display:
-    fontFamily: "Geist Sans, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "30px"
-    fontWeight: 600
-    letterSpacing: "-0.03em"
-  mono:
-    fontFamily: "Geist Mono, ui-monospace, monospace"
-    fontSize: "11px"
-    fontWeight: 400
+  micro: { fontFamily: "Geist Sans", fontSize: "10px", fontWeight: 600 }
+  caption: { fontFamily: "Geist Sans", fontSize: "11px", fontWeight: 400 }
+  label: { fontFamily: "Geist Sans", fontSize: "12px", fontWeight: 500 }
+  body: { fontFamily: "Geist Sans", fontSize: "13px", fontWeight: 400 }
+  body-lg: { fontFamily: "Geist Sans", fontSize: "14px", fontWeight: 400 }
+  lead: { fontFamily: "Geist Sans", fontSize: "15px", fontWeight: 400 }
+  lead-lg: { fontFamily: "Geist Sans", fontSize: "16px", fontWeight: 400 }
+  section-sm: { fontFamily: "Geist Sans", fontSize: "17px", fontWeight: 600 }
+  section: { fontFamily: "Geist Sans", fontSize: "18px", fontWeight: 600 }
+  subtitle: { fontFamily: "Geist Sans", fontSize: "22px", fontWeight: 600 }
+  heading: { fontFamily: "Geist Sans", fontSize: "24px", fontWeight: 600 }
+  heading-lg: { fontFamily: "Geist Sans", fontSize: "26px", fontWeight: 600 }
+  title: { fontFamily: "Geist Sans", fontSize: "28px", fontWeight: 600 }
+  title-lg: { fontFamily: "Geist Sans", fontSize: "30px", fontWeight: 600 }
+  title-xl: { fontFamily: "Geist Sans", fontSize: "32px", fontWeight: 600 }
+  display: { fontFamily: "Geist Sans", fontSize: "36px", fontWeight: 600 }
+  display-lg: { fontFamily: "Geist Sans", fontSize: "40px", fontWeight: 600 }
+  display-xl: { fontFamily: "Geist Sans", fontSize: "56px", fontWeight: 600 }
+  display-2xl: { fontFamily: "Geist Sans", fontSize: "64px", fontWeight: 600 }
+  mono: { fontFamily: "Geist Mono", fontSize: "11px", fontWeight: 400 }
 rounded:
   sm: "6px"
-  md: "8px"
-  panel: "10px"
-  sheet: "14px"
+  control: "9px"
+  panel: "16px"
   pill: "999px"
 spacing:
   xs: "4px"
@@ -86,130 +62,97 @@ spacing:
   md: "12px"
   lg: "20px"
   xl: "32px"
+  section: "64px"
 components:
   button-primary:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.light-bg}"
-    rounded: "{rounded.md}"
-    padding: "8px 14px"
-  button-primary-dark:
-    backgroundColor: "{colors.ink-dark}"
-    textColor: "{colors.dark-bg}"
-    rounded: "{rounded.md}"
-    padding: "8px 14px"
-  button-outline:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "8px 14px"
+    rounded: "{rounded.control}"
+    padding: "10px 20px"
+  button-accent:
+    backgroundColor: "{colors.accent}"
+    textColor: "#ffffff"
+    rounded: "{rounded.control}"
+    padding: "10px 18px"
   panel:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
     padding: "20px"
+  icon-tile:
+    backgroundColor: "color-mix(10% tile, surface)"
+    textColor: "{colors.tile-blue}"
+    rounded: "{rounded.control}"
 ---
 
 # Design System: RAG Workspace
 
 ## Overview
 
-**Creative North Star: "The Evidence Console."**
+**Creative North Star: "The Evidence Desk."**
 
-A document-review instrument, not a marketing surface. The UI gets out of the
-way of two activities: getting an answer and verifying where it came from.
-Everything is built from hairline rules, quiet surfaces and one signal color;
-density is high enough for long sessions but never crowded. Dark mode is true
-black with one step of surface lift; light mode is warm off-white with white
-panels. The rejected reference is the dashboard of equal cards and hero numbers.
-
-**Key Characteristics:** monochrome-first, one signal, hairline structure,
-developer-console rhythm, source always within reach, native at 320px.
+A workspace that looks like a well-kept desk: pale canvas, white panels, small
+pools of color where a category or a state needs to be recognized instantly.
+The interface is card-led but never decorative — every tile, tint and rule
+carries either identity, status or navigation. The rejected reference is the
+bare monochrome console that hid progress behind a single text label.
 
 ## Colors
 
-One neutral family plus a single blue signal. Status colors are semantic only
-and never carry decoration. Dark surfaces lift from black instead of shadowing.
+A warm neutral ground, one indigo action color, and six muted tints reserved
+for small icon tiles. Tints never fill whole page regions and never appear as
+text on their own; status colors are semantic only.
 
-### Neutral
-- **Off-white ground** (`#faf9f6`): light page; content sits on white panels.
-- **True black** (`#000000`): dark page.
-- **Ink / Frost** (`#111110` / `#f5f5f3`): primary text in light / dark.
-- **Muted** (`#61605a` / `#9a9a95`): secondary text; never lower contrast than 4.5:1.
-- **Hairline** (`#dedcd5` / `#262626`): borders, dividers, table rules.
-
-### Signal
-- **Cobalt** (`#2049d8` / `#7ea6ff`): active nav, primary focus, citation links,
-  progress. Kept to a small fraction of any screen.
-
-### Named Rules
-**The One Voice Rule.** One accent, used for state and action only. Status
-green/amber/red appear exclusively on real statuses.
+- **Canvas** `#f6f7f9` / `#090b0f`, **Panel** `#ffffff` / `#11141a`
+- **Ink** `#15171c` / `#f2f4f8`, **Muted** `#626a78` / `#9aa3b2`
+- **Hairline** `#e4e7ed` / `#272c36`
+- **Accent** `#4f46e5` / `#8d93ff` — primary action, active navigation, focus,
+  current pipeline step.
+- **Tiles** blue, violet, amber, green, rose, slate — used at 10% fill with a
+  15% inset ring and the full tint as the icon color. Dark mode drops every
+  tint to a grayscale step and the accent to white: the dark theme is strictly
+  black and white, with no blue or other chroma.
 
 ## Typography
 
-**Display/Body:** Geist Sans (local). **Data:** Geist Mono (local).
-
-Numbers, hashes, slugs, file sizes and chunk counts are monospaced and
-tabular-numeric. Headings carry meaning through weight and size, not color or
-kickers.
-
-### Hierarchy
-- **Display** (600, 30px): dashboard page title on wide screens.
-- **Title** (600, 26px, 1.1, -0.025em): standard page title; 24px on auth pages.
-- **Headline** (600, 22px): compact page titles.
-- **Section** (600, 14–15px): section headings inside a page.
-- **Body** (400, 13px, 1.5): messages, rows, descriptions (65–75ch measure).
-- **Label** (500, 11–12px): metadata, statuses, badges; 10px for micro labels.
-- **Mono** (400, 11px): identifiers, hashes, sizes, chunk counts; tabular numerals.
+Geist Sans for everything; Geist Mono only for slugs, counts, bytes and keys.
+Large marketing headlines run to 64px at 600 weight with -0.04em tracking;
+product headings stop at 30px. Line lengths for prose stay at 65–75ch.
 
 ## Layout
 
-A 220px fixed rail on desktop holds workspace switcher, four nav items and the
-user menu; the main column starts at x=220 with 32px horizontal padding and a
-thin top bar. Lists are full-width ruled rows (12px vertical padding), not
-cards. At <768px the rail becomes a sticky top bar with switcher and a 64px
-bottom tab bar; at <1024px the conversation sidebar becomes a bottom sheet and
-the source panel becomes a right-edge sheet. Panels are never boxed inside
-other panels.
+The authenticated shell has a 248px left rail on desktop with grouped
+navigation and a bottom user card; the main column starts after it with 32px
+horizontal padding. Below 1024px the rail collapses into a sticky top bar and a
+five-slot bottom tab bar whose fifth item opens a menu for the remaining pages.
+The landing page uses a 1280px max width with a two-column hero.
 
 ## Elevation & Depth
 
-Flat by default. Depth comes from surface steps (`--surface`, `--surface-raised`)
-and 1px borders. A single authored shadow belongs to floating panels (dialogs,
-citation sheet, command palette): `0 1px 2px … , 0 16px 40px -12px …`.
+Depth is one authored card shadow with a 1–2px offset and a soft 24–36px blur.
+Flat panels use a hairline border only. No nested card borders inside a panel;
+inset blocks use a tinted background and a hairline rule.
 
 ## Shapes
 
-10px panels, 8px controls, 6px small chips and menu items, 999px for status
-pills. Hairline borders, no colored left rules, no ghost shadows under borders.
+16px panels, 9px controls and tiles, 6px menu items, pills for status and
+counts. Icon strokes are consistently 1.8–2.1px.
 
 ## Components
 
-### Buttons
-Solid ink / frost primary, outline and ghost secondary. 13px medium weight,
-8–14px padding, 9px height baseline (44px on coarse pointers). One hover step
-of the same color, never a gray swap.
-
-### Inputs & Selects
-9px tall, hairline border, transparent-to-surface hover, accent focus ring.
-Radix Select used for workspace, role, provider type and status filter.
-
-### Rows
-Name on the first line, mono metadata on the second, actions right-aligned.
-Skeleton rows keep the same pitch as real rows.
-
-### Dialogs & Sheets
-Radix Dialog: centered for command palette, right edge for citations on desktop,
-bottom sheet for conversation history on mobile. One overlay, one shadow.
-
-### Toasts
-Sonner, bottom-right, rich colors, closeable. Toasts confirm actions and name
-recovery when something fails.
+- **IconTile** — one of six tints, three sizes (32/40/48px), always paired with
+  a lucide icon from the same stroke family.
+- **Panel** — white surface, hairline border, 16px radius, one soft shadow.
+- **Button** — solid ink or accent, outline and ghost; 13px medium weight.
+- **IngestionTimeline** — connected check/active/pending nodes. Done nodes are
+  accent-filled checks; the active node pulses; factual sub-lines appear only
+  under the active step. Counts are always real API values.
+- **Rows** — name on the first line, mono metadata on the second, actions right.
 
 ## Do's and Don'ts
 
-- Do keep the source panel one click from every `[n]` citation.
-- Do use real content in rows; skeletons only while loading.
-- Do not nest cards, add kicker labels, or fill space with equal-size tiles.
-- Do not introduce a second accent or use the signal as decoration.
-- Do not hide functionality on mobile — reflow it into sheets and tabs.
+- Do label every illustrative number in marketing previews.
+- Do keep the same icon tint for the same concept across screens.
+- Do keep progress honest: never invent a percentage, duration or claim.
+- Do not use gradient text, decorative blur or emoji as icons.
+- Do not hide functionality on mobile — reflow it into menus and tabs.

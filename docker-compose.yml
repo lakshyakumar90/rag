@@ -22,7 +22,9 @@ x-api-env: &api-env
   MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
   MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
   MINIO_BUCKET: ${MINIO_BUCKET:-rag}
-  OLLAMA_BASE_URL: http://ollama:11434
+  # Ollama runs on the host, not in Compose. Docker Desktop resolves
+  # host.docker.internal to the Windows host, where OLLAMA_HOST is 0.0.0.0.
+  OLLAMA_BASE_URL: ${RAG_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
   QDRANT_URL: http://qdrant:6333
   # Reads switch to Qdrant only after the backfill has been verified.
   QDRANT_ENABLED: ${QDRANT_ENABLED:-false}
@@ -30,6 +32,18 @@ x-api-env: &api-env
   RERANK_BASE_URL: http://reranker:80
   RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
   RERANK_THRESHOLD: ${RERANK_THRESHOLD:-0.35}
+  # Browser origin allowed to call the API. Needed for the CORS preflight
+  # (OPTIONS) requests sent by the web app, which uses credentialed fetches.
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
+  # Plain-HTTP local dev: the refresh cookie must not be marked Secure.
+  REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-false}
+  # CPU-only Ollama needs ~40-75s per embedding request. Small batches keep
+  # each request inside the context window; generous timeouts stop false
+  # failures, and the job must outlive a full multi-batch document.
+  EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-4}
+  EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-300}
+  INGEST_JOB_TIMEOUT_SECONDS: ${INGEST_JOB_TIMEOUT_SECONDS:-1800}
 
 services:
   postgres:
@@ -108,25 +122,18 @@ services:
       - /bin/sh
       - -c
       - |
-        aws --endpoint-url http://minio:4566 \
-          s3api create-bucket --bucket "$$MINIO_BUCKET" || true
-        echo "S3 bucket ready: $$MINIO_BUCKET"
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          if aws --endpoint-url http://minio:4566 \
+              s3api create-bucket --bucket "$$MINIO_BUCKET"; then
+            echo "S3 bucket ready: $$MINIO_BUCKET"
+            exit 0
+          fi
+          echo "S3 bucket not ready yet (attempt $$attempt); retrying..."
+          sleep 3
+        done
+        echo "Failed to create S3 bucket $$MINIO_BUCKET" >&2
+        exit 1
     restart: "no"
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: rag-ollama
-    ports:
-      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-    restart: unless-stopped
 
   web:
     build:
@@ -138,9 +145,8 @@ services:
     image: rag-web:local
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
-    depends_on:
-      api:
-        condition: service_healthy
+    # The API runs on the host in CLI mode; the browser only needs it reachable
+    # at localhost:8000, so no container-level dependency here.
     healthcheck:
       test:
         - CMD
@@ -176,16 +182,23 @@ services:
     build: *api-build
     image: rag-api:local
     environment: *api-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
     restart: "no"
 
+  # Opt-in only: CLI providers need the Windows host's CLIs and auth, so the
+  # default local stack runs the API natively via scripts/run-api-native.ps1.
   api:
+    profiles: ["docker-api"]
     build: *api-build
     image: rag-api:local
     environment: *api-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
@@ -193,9 +206,9 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      minio-create-bucket:
+        condition: service_completed_successfully
       qdrant:
-        condition: service_healthy
-      ollama:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
@@ -210,6 +223,8 @@ services:
     build: *api-build
     image: rag-api:local
     environment: *api-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: ["arq", "workers.settings.FastWorkerSettings"]
     depends_on:
       postgres:
@@ -218,9 +233,9 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      minio-create-bucket:
+        condition: service_completed_successfully
       qdrant:
-        condition: service_healthy
-      ollama:
         condition: service_healthy
     restart: unless-stopped
 
@@ -229,6 +244,8 @@ services:
     build: *api-build
     image: rag-api:local
     environment: *api-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: ["arq", "workers.settings.OcrWorkerSettings"]
     mem_limit: 2g
     depends_on:
@@ -238,9 +255,9 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      minio-create-bucket:
+        condition: service_completed_successfully
       qdrant:
-        condition: service_healthy
-      ollama:
         condition: service_healthy
     restart: unless-stopped
 
@@ -269,6 +286,5 @@ volumes:
   postgres_data:
   redis_data:
   minio_data:
-  ollama_data:
   qdrant_data:
   reranker_data:

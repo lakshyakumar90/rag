@@ -75,7 +75,9 @@ def _default_model(provider: str) -> str | None:
     if provider == "cli-codex":
         return settings.cli_codex_model
     if provider == "cli-opencode":
-        return settings.cli_opencode_model or provider
+        # No model configured means "let the CLI use its own default". Passing
+        # the provider id here sends an invalid --model to the CLI.
+        return settings.cli_opencode_model or None
     return None
 
 
@@ -393,6 +395,11 @@ class AISettingsService:
         if isinstance(exc, ProviderAPIError):
             code = (exc.code or "").lower()
             message = exc.message.lower()
+            if any(
+                phrase in message
+                for phrase in ("usage limit", "rate limit", "insufficient", "credit")
+            ):
+                return "quota", "The CLI account hit its usage or credit limit."
             if "model" in code or "model" in message or "not found" in message:
                 return "unsupported_model", "The selected model is not available."
             if exc.status_code in (401, 403):

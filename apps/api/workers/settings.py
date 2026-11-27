@@ -37,28 +37,34 @@ def _ingest_function() -> Function:
     )
 
 
-class _BaseWorkerSettings:
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    job_timeout = settings.ingest_job_timeout_seconds + 10
-    max_tries = settings.ingest_max_tries
-    retry_jobs = True
-    _qdrant = QdrantClient() if settings.qdrant_enabled else None
-    ctx = {
-        "session_factory": SessionFactory,
-        "storage_client": MinioStorageClient(),
-        "embedding_provider": OllamaEmbeddingProvider(),
-        "indexer": QdrantIndexService(_qdrant, SessionFactory),
-    }
-
-    @staticmethod
-    async def on_shutdown(ctx: dict) -> None:
-        indexer: QdrantIndexService | None = ctx.get("indexer")
-        if indexer is not None:
-            await indexer.close()
+_REDIS_SETTINGS = RedisSettings.from_dsn(settings.redis_url)
+_JOB_TIMEOUT = settings.ingest_job_timeout_seconds + 10
+_MAX_TRIES = settings.ingest_max_tries
+_QDRANT = QdrantClient() if settings.qdrant_enabled else None
+_CTX = {
+    "session_factory": SessionFactory,
+    "storage_client": MinioStorageClient(),
+    "embedding_provider": OllamaEmbeddingProvider(),
+    "indexer": QdrantIndexService(_QDRANT, SessionFactory),
+}
 
 
-class FastWorkerSettings(_BaseWorkerSettings):
+async def _on_shutdown(ctx: dict) -> None:
+    indexer: QdrantIndexService | None = ctx.get("indexer")
+    if indexer is not None:
+        await indexer.close()
+
+
+class FastWorkerSettings:
     """Handles fast text/MD/DOCX/text-PDF ingestion, profile switches & sources."""
+
+    # ARQ reads settings_cls.__dict__ directly, so shared attributes must be set on each class.
+    redis_settings = _REDIS_SETTINGS
+    job_timeout = _JOB_TIMEOUT
+    max_tries = _MAX_TRIES
+    retry_jobs = True
+    ctx = _CTX
+    on_shutdown = staticmethod(_on_shutdown)
 
     queue_name = INGEST_FAST_QUEUE
     max_jobs = settings.worker_max_jobs
@@ -91,8 +97,16 @@ class FastWorkerSettings(_BaseWorkerSettings):
     ]
 
 
-class OcrWorkerSettings(_BaseWorkerSettings):
+class OcrWorkerSettings:
     """Dedicated bounded-concurrency worker for CPU-heavy scanned PDF OCR."""
+
+    # ARQ reads settings_cls.__dict__ directly, so shared attributes must be set on each class.
+    redis_settings = _REDIS_SETTINGS
+    job_timeout = _JOB_TIMEOUT
+    max_tries = _MAX_TRIES
+    retry_jobs = True
+    ctx = _CTX
+    on_shutdown = staticmethod(_on_shutdown)
 
     queue_name = INGEST_OCR_QUEUE
     max_jobs = settings.worker_ocr_max_jobs

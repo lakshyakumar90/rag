@@ -9,6 +9,8 @@ import { Button } from "../../../../components/ui/button";
 import { Input } from "../../../../components/ui/input";
 import { RowSkeleton } from "../../../../components/ui/skeleton";
 import { ProgressBar } from "../../../../components/ui/progress-bar";
+import { IconTile } from "../../../../components/ui/icon-tile";
+import { IngestionTimeline } from "../../../../components/progress/ingestion-timeline";
 import {
   Select,
   SelectContent,
@@ -152,12 +154,12 @@ export default function DocumentsPage() {
           setDragging(false);
           void upload(event.dataTransfer.files);
         }}
-        className={`flex flex-col justify-between gap-4 rounded-xl border border-dashed bg-surface/60 p-4 transition-colors sm:p-5 ${
+        className={`flex flex-col justify-between gap-4 rounded-2xl border border-dashed bg-surface p-4 shadow-card transition-colors sm:p-5 ${
           dragging ? "border-accent bg-accent/5" : "border-border"
         }`}
       >
         <div className="flex items-start gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent"><CloudUpload size={17} /></span>
+          <IconTile icon={CloudUpload} tone="blue" size="lg" />
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">Upload files</h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Drop files here or choose PDF, DOCX, TXT, Markdown, or a Notion ZIP.</p>
@@ -176,9 +178,9 @@ export default function DocumentsPage() {
         />
       </section>
 
-      <section className="min-w-0 rounded-xl border border-border bg-surface/60 p-4 sm:p-5">
+      <section className="min-w-0 rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
         <div className="flex items-start gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent"><Link2 size={17} /></span>
+          <IconTile icon={Link2} tone="violet" size="lg" />
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">Import a source</h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Add a public webpage or GitHub repository.</p>
@@ -324,108 +326,96 @@ function DocumentRow({
   const unreadable = document.unreadable_pages ?? [];
 
   return (
-    <div className="grid items-center gap-3 border-b border-border py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4 sm:py-4">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface text-muted-foreground"><FileText size={16} /></span>
-        <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{document.filename}</p>
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-          {[
-            formatBytes(document.size),
-            document.page_count == null ? null : `${document.page_count} ${document.page_count === 1 ? "page" : "pages"}`,
-            document.status === "ready" ? `${document.chunks_done} ${document.chunks_done === 1 ? "chunk" : "chunks"} indexed` : null,
-          ].filter(Boolean).join(" · ")}
-        </p>
-        {active ? (
-          <div className="mt-2 grid max-w-md gap-1.5">
-            <div className="flex flex-wrap justify-between gap-x-3 text-xs">
-              <span className="font-medium">{info.label}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {info.current !== null && info.total !== null
-                  ? `${info.current} / ${info.total}`
-                  : "total not known yet"}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground">{info.detail}</p>
-            <ProgressBar
-              percent={document.progress_percent}
-              label={`${document.filename}: ${info.label}. ${info.detail}`}
-            />
-          </div>
-        ) : null}
-        {document.status === "failed" ? (
-          <div className="mt-2">
-            <p role="alert" className="text-[11px] font-medium text-foreground">
-              Error — {document.error ?? "Indexing failed."}
-            </p>
-            <Button variant="outline" size="sm" className="mt-2" disabled={retrying} onClick={onRetry}>
-              <RotateCw size={13} /> Retry indexing
-            </Button>
-          </div>
-        ) : null}
-        {unreadable.length ? (
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            <p>Unreadable pages: {unreadable.join(", ")} (OCR could not recover text)</p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              disabled={retrying}
-              onClick={onRetry}
-            >
-              <RotateCw size={13} /> Retry OCR
-            </Button>
-          </div>
-        ) : null}
+    <div className="border-b border-border py-3 first:pt-0 sm:py-4">
+      <div className="flex items-start gap-3">
+        <IconTile icon={FileText} tone={document.status === "ready" ? "green" : "slate"} size="lg" />
+        <div className="min-w-0 flex-1 pt-0.5">
+          <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{document.filename}</p>
+          <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+            {[
+              formatBytes(document.size),
+              document.page_count == null ? null : `${document.page_count} ${document.page_count === 1 ? "page" : "pages"}`,
+              document.status === "ready" ? `${document.chunks_done} ${document.chunks_done === 1 ? "chunk" : "chunks"} indexed` : null,
+              active ? info.label : null,
+            ].filter(Boolean).join(" · ")}
+          </p>
         </div>
-      </div>
-      <div className="ml-12 flex min-w-0 items-center justify-between gap-2 sm:ml-0 sm:gap-3">
-        <span className={`flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs capitalize ${document.status === "ready" ? "text-success" : "text-muted-foreground"}`}>
-          <span aria-hidden className="size-1.5 rounded-full bg-current" />{status}
+        <span className={`hidden items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs sm:inline-flex ${document.status === "ready" ? "text-success" : active ? "text-accent" : "text-muted-foreground"}`}>
+          <span aria-hidden className="size-1.5 rounded-full bg-current" />
+          {active ? info.label : status}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Permissions for ${document.filename}`}
-              onClick={onPermissions}
-            >
-              <ShieldCheck size={15} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Permissions</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Re-index ${document.filename}`}
-              disabled={document.status === "processing" || retrying}
-              onClick={onRetry}
-            >
-              <RotateCw size={15} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Re-index</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Delete ${document.filename}`}
-              onClick={onDelete}
-            >
-              <Trash2 size={15} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Delete</TooltipContent>
-        </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Permissions for ${document.filename}`}
+                onClick={onPermissions}
+              >
+                <ShieldCheck size={15} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Permissions</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Re-index ${document.filename}`}
+                disabled={document.status === "processing" || retrying}
+                onClick={onRetry}
+              >
+                <RotateCw size={15} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Re-index</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete ${document.filename}`}
+                onClick={onDelete}
+              >
+                <Trash2 size={15} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Delete</TooltipContent>
+          </Tooltip>
         </div>
       </div>
+      {active || document.status === "failed" || unreadable.length ? (
+        <div className="sm:pl-[60px]">
+          {active ? <IngestionTimeline document={document} /> : null}
+          {document.status === "failed" ? (
+            <div className="mt-3">
+              <p role="alert" className="text-[11px] font-medium text-foreground">
+                Error — {document.error ?? "Indexing failed."}
+              </p>
+              <Button variant="outline" size="sm" className="mt-2" disabled={retrying} onClick={onRetry}>
+                <RotateCw size={13} /> Retry indexing
+              </Button>
+            </div>
+          ) : null}
+          {unreadable.length ? (
+            <div className="mt-3 text-[11px] text-muted-foreground">
+              <p>Unreadable pages: {unreadable.join(", ")} (OCR could not recover text)</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                disabled={retrying}
+                onClick={onRetry}
+              >
+                <RotateCw size={13} /> Retry OCR
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

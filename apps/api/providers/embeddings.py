@@ -102,7 +102,8 @@ class OllamaEmbeddingProvider:
                 delay,
             )
             await asyncio.sleep(delay)
-        raise EmbeddingError(f"embedding request failed: {last_error}")
+        reason = f"{type(last_error).__name__}: {last_error}" if last_error else "no response"
+        raise EmbeddingError(f"embedding request failed: {reason}")
 
     def _parse(self, data: object, expected: int) -> list[list[float]]:
         vectors = data.get("embeddings") if isinstance(data, dict) else None

@@ -672,52 +672,52 @@ export default function ChatPage() {
                   </div>
                 )}
                 {message.role === "assistant" && !message.streaming && UUID.test(message.id) ? (
-                  <div className="mt-2 flex items-center gap-1 text-muted-foreground">
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-muted-foreground">
                     {index === latestAnswer && (
-                      <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+                      <Button type="button" variant="ghost" size="icon" className="size-8 rounded-lg"
                         aria-label="Regenerate answer" title="Regenerate answer" disabled={busy}
                         onClick={() => void regenerate()}>
                         <RotateCw size={15} className={regenerating ? "animate-spin" : undefined} />
                       </Button>
                     )}
-                    <button
-                      type="button"
-                      aria-label="Good answer"
-                      disabled={feedback.isPending}
-                      title="Good answer"
-                      onClick={() => feedback.mutate({ messageId: message.id, vote: "up" })}
-                      className={`rounded-[6px] p-1 hover:bg-muted hover:text-foreground ${
-                        votes[message.id] === "up" ? "text-accent" : ""
-                      }`}
-                    >
-                      <ConfidenceBadge level={message.confidenceLevel} score={message.confidenceScore} breakdown={message.confidenceBreakdown} />{message.retrievalDiagnostics ? (<Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" onClick={() => setInspectorDiagnostics(message.retrievalDiagnostics ?? null)}>Inspect</Button>) : null}{UUID.test(message.id) ? (<Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" disabled={promoteEval.isPending} onClick={() => promoteEval.mutate(message.id)}>+ Eval</Button>) : null}<ThumbsUp size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Bad answer"
-                      disabled={feedback.isPending}
-                      title="Bad answer"
-                      onClick={() => feedback.mutate({ messageId: message.id, vote: "down" })}
-                      className={`rounded-[6px] p-1 hover:bg-muted hover:text-foreground ${
-                        votes[message.id] === "down" ? "text-accent" : ""
-                      }`}
-                    >
+                    {(message.citations.length > 0 || message.retrievalDiagnostics) && (
+                      <ConfidenceBadge
+                        level={message.confidenceLevel}
+                        score={message.confidenceScore}
+                        breakdown={message.confidenceBreakdown}
+                      />
+                    )}
+                    {message.retrievalDiagnostics ? (
+                      <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
+                        onClick={() => setInspectorDiagnostics(message.retrievalDiagnostics ?? null)}>
+                        Inspect
+                      </Button>
+                    ) : null}
+                    <Button type="button" size="sm" variant="ghost"
+                      className={`h-8 gap-1.5 px-2.5 text-[11px] ${votes[message.id] === "up" ? "text-accent" : ""}`}
+                      aria-label="Good answer" title="Good answer" disabled={feedback.isPending}
+                      onClick={() => feedback.mutate({ messageId: message.id, vote: "up" })}>
+                      <ThumbsUp size={13} />
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost"
+                      className={`h-8 gap-1.5 px-2.5 text-[11px] ${votes[message.id] === "down" ? "text-accent" : ""}`}
+                      aria-label="Bad answer" title="Bad answer" disabled={feedback.isPending}
+                      onClick={() => feedback.mutate({ messageId: message.id, vote: "down" })}>
                       <ThumbsDown size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Add feedback comment"
-                      disabled={feedback.isPending}
-                      title="Add a comment"
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
+                      aria-label="Add feedback comment" title="Add a comment" disabled={feedback.isPending}
                       onClick={() => {
                         setCommentTarget(message.id);
                         setCommentVote(votes[message.id] ?? "up");
                         setComment("");
-                      }}
-                      className="rounded-[6px] p-1 hover:bg-muted hover:text-foreground"
-                    >
+                      }}>
                       <MessageSquarePlus size={13} />
-                    </button>
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5 text-[11px]"
+                      disabled={promoteEval.isPending} onClick={() => promoteEval.mutate(message.id)}>
+                      + Eval
+                    </Button>
                   </div>
                 ) : null}
               </article>

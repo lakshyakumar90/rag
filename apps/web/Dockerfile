@@ -19,6 +19,7 @@ RUN pnpm --filter web build
 FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production \
+    HOSTNAME=0.0.0.0 \
     PORT=3000 \
     NEXT_TELEMETRY_DISABLED=1
 COPY --chown=node:node --from=builder /app/apps/web/.next/standalone ./
