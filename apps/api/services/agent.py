@@ -16,6 +16,7 @@ from providers.llm.base import LLMProvider
 from providers.llm.registry import create_llm_provider
 from providers.llm.types import ChatMessage
 from schemas import AgentRequest
+from services.accounting import AccountingService
 from services.agent_tools import AgentTools
 from services.ai_settings import AISettingsService
 from services.execution import ExecutionService, classify_error, current_run_id
@@ -147,11 +148,40 @@ class AgentService:
                     provider=provider_name,
                     model=model,
                     attempt=steps + 1,
-                ):
+                ) as gen_span:
+                    step_started = time.monotonic()
                     completion = await provider.complete(
                         messages,
                         max_tokens=settings.chat_max_tokens,
                         **({"model": model} if model else {}),
+                    )
+                    step_latency = int((time.monotonic() - step_started) * 1000)
+                    await AccountingService(self._session).record_usage_event(
+                        event_key=f"run:{run.id}:generate:{steps + 1}",
+                        operation="generate",
+                        outcome="succeeded",
+                        unit_status=(
+                            "measured" if completion.usage is not None else "unknown"
+                        ),
+                        workspace_id=context.workspace.id,
+                        actor_user_id=context.user.id,
+                        run_id=run.id,
+                        span_id=gen_span.id,
+                        provider=provider_name,
+                        model=model,
+                        attempt=steps + 1,
+                        input_tokens=(
+                            completion.usage.input_tokens
+                            if completion.usage is not None
+                            else None
+                        ),
+                        output_tokens=(
+                            completion.usage.output_tokens
+                            if completion.usage is not None
+                            else None
+                        ),
+                        latency_ms=step_latency,
+                        provenance="live",
                     )
                 text = completion.text.strip()
                 plan = self._parse_plan(text)

@@ -1,4 +1,5 @@
 from models.access import DocumentGrant, EmbeddingProfile, QueryCacheEntry
+from models.accounting import ModelPrice, UsageEvent
 from models.ai import UserAIDefaults
 from models.base import Base, BaseModel
 from models.conversation import Conversation, Message
@@ -42,10 +43,12 @@ __all__ = [
     "MembershipRole",
     "Message",
     "MessageFeedback",
+    "ModelPrice",
     "ProviderConfig",
     "QdrantSyncState",
     "QueryCacheEntry",
     "RefreshToken",
+    "UsageEvent",
     "User",
     "Workspace",
     "WorkspaceMemory",

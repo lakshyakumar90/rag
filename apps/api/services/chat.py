@@ -17,6 +17,7 @@ from providers.llm.base import LLMProvider
 from providers.llm.registry import create_llm_provider
 from providers.llm.types import ChatMessage, Error, TextDelta, Usage
 from schemas import ChatResponse, Citation, SourceRef
+from services.accounting import AccountingService
 from services.ai_settings import AISettingsService
 from services.confidence import compute_answer_confidence
 from services.conversations import ConversationService
@@ -134,6 +135,52 @@ class ChatService:
         self._retrieval = retrieval
         self._conversations = conversations
         self._defaults = defaults
+
+    async def _record_usage_event(
+        self,
+        session,
+        *,
+        event_key: str,
+        operation: str,
+        outcome: str,
+        workspace_id: uuid.UUID,
+        actor_user_id: uuid.UUID,
+        run_id: uuid.UUID,
+        provider: str | None,
+        model: str | None,
+        usage: Usage | None,
+        prompt_text: str = "",
+        output_text: str = "",
+        latency_ms: int | None = None,
+        provenance: str = "live",
+    ) -> None:
+        if usage is not None:
+            unit_status = "measured"
+            input_tokens: int | None = usage.input_tokens
+            output_tokens: int | None = usage.output_tokens
+        elif prompt_text or output_text:
+            unit_status = "estimated"
+            input_tokens = count_tokens(prompt_text) if prompt_text else None
+            output_tokens = count_tokens(output_text) if output_text else None
+        else:
+            unit_status = "unknown"
+            input_tokens = None
+            output_tokens = None
+        await AccountingService(session).record_usage_event(
+            event_key=event_key,
+            operation=operation,
+            outcome=outcome,
+            unit_status=unit_status,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            run_id=run_id,
+            provider=provider,
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            latency_ms=latency_ms,
+            provenance=provenance,
+        )
 
     async def _memory_block(self, context: WorkspaceContext) -> str:
         """Load active workspace memories + procedural rules into isolated <memory>."""
@@ -295,6 +342,9 @@ class ChatService:
                     if provider is None:
                         provider = await self._create_provider(context, provider_name)
                     started = time.monotonic()
+                    prompt_text = "\n".join(message.content for message in messages)
+                    gen_outcome = "succeeded"
+                    completion = None
                     try:
                         if exec_svc is not None and run is not None:
                             async with exec_svc.span(
@@ -314,8 +364,35 @@ class ChatService:
                                 max_tokens=settings.chat_max_tokens,
                                 **_model_options(provider, "complete", model),
                             )
+                    except asyncio.CancelledError:
+                        gen_outcome = "cancelled"
+                        raise
+                    except Exception:
+                        gen_outcome = "failed"
+                        raise
                     finally:
                         latency = int((time.monotonic() - started) * 1000)
+                        if session is not None and run is not None:
+                            await self._record_usage_event(
+                                session,
+                                event_key=f"run:{run.id}:generate:1",
+                                operation="generate",
+                                outcome=gen_outcome,
+                                workspace_id=context.workspace.id,
+                                actor_user_id=context.user.id,
+                                run_id=run.id,
+                                provider=provider_name,
+                                model=model,
+                                usage=completion.usage if completion else None,
+                                prompt_text=(
+                                    prompt_text if gen_outcome == "succeeded" else ""
+                                ),
+                                output_text=(
+                                    completion.text if completion else ""
+                                ),
+                                latency_ms=latency,
+                                provenance="live",
+                            )
                     answer_text = completion.text
                     usage = completion.usage
                     sources = [
@@ -739,10 +816,12 @@ class ChatService:
                 max_tokens=settings.chat_max_tokens,
                 **_model_options(provider, "stream", model),
             )
+            gen_outcome = "succeeded"
             try:
                 async for event in stream:
                     if is_disconnected and await is_disconnected():
                         stopped = True
+                        gen_outcome = "disconnected"
                         break
                     if isinstance(event, TextDelta):
                         collected.append(event.text)
@@ -752,12 +831,14 @@ class ChatService:
                     elif isinstance(event, Error):
                         raise RuntimeError(event.message)
             except asyncio.CancelledError:
+                gen_outcome = "cancelled"
                 if exec_svc is not None and gen_span is not None:
                     await exec_svc.finish_span(
                         gen_span, status="cancelled", error_category="cancelled"
                     )
                 raise
             except Exception as exc:
+                gen_outcome = "failed"
                 if exec_svc is not None and gen_span is not None:
                     await exec_svc.finish_span(
                         gen_span,
@@ -778,6 +859,28 @@ class ChatService:
                 if aclose:
                     await aclose()
                 latency = int((time.monotonic() - started) * 1000)
+                if session is not None and run is not None:
+                    partial_text = "".join(collected)
+                    await self._record_usage_event(
+                        session,
+                        event_key=f"run:{run.id}:generate:1",
+                        operation="generate",
+                        outcome=gen_outcome,
+                        workspace_id=context.workspace.id,
+                        actor_user_id=context.user.id,
+                        run_id=run.id,
+                        provider=provider_name,
+                        model=model,
+                        usage=usage,
+                        prompt_text=(
+                            prompt_text
+                            if (usage is not None or gen_outcome == "succeeded")
+                            else ""
+                        ),
+                        output_text=partial_text,
+                        latency_ms=latency,
+                        provenance="live",
+                    )
 
             final_text = "".join(collected) or "I don't know"
             answerable = final_text != "I don't know"

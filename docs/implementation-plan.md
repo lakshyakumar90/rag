@@ -88,10 +88,10 @@ Dependency: phase 0 checkpoint. Deliver in small independently tested commits.
 - [x] 1.3 Instrument rewriting, retrieval, reranking, generation, tools, memory
   and eval calls. Record terminal state for success, failure, disconnect and retry.
   Keep client disconnect semantics explicit: cancellation vs background completion.
-- [ ] 1.4 Add append-only `usage_events` keyed by attempt/event id and run/span:
+- [x] 1.4 Add append-only `usage_events` keyed by attempt/event id and run/span:
   operation, measured/estimated/unknown units, input/output/cache tokens, model,
   latency, outcome and timestamp. Do not represent missing usage as measured zero.
-- [ ] 1.5 Add versioned `model_prices`, currency, effective date and cost estimate;
+- [x] 1.5 Add versioned `model_prices`, currency, effective date and cost estimate;
   preserve provider-reported totals separately. Record failed/auxiliary attempts;
   backfill old message events once, labeling their provenance to avoid double counts.
 - [ ] 1.6 Add date/project/provider filters, paginated run inspection, budgets and
@@ -352,6 +352,19 @@ remain deferred until evidence justifies them.
   -> 16 passed; `ruff check` on all changed files -> passed; `alembic heads` ->
   `c3d4e5f6a7b8 (head)`. Postgres integration tests not run (Docker daemon unavailable).
   Next: 1.4 append-only `usage_events` and 1.5 `model_prices`.
+- 2026-11-27: implemented 1.4 and 1.5. Added `ModelPrice` and `UsageEvent` ORM
+  models (`models/accounting.py`) and Alembic migration `d4e5f6a7b8c9`. Added
+  `AccountingService` (`services/accounting.py`) with idempotent `event_key`,
+  `measured`/`estimated`/`unknown` unit status (missing usage stays `NULL`),
+  versioned `model_prices` resolution and `estimated_cost_usd` calculation
+  separate from `provider_cost_usd`, and idempotent `backfill_message_usage`.
+  Wired `ChatService` (`answer` and `stream_answer` including failed/cancelled/
+  disconnected attempts) and `AgentService.run`.
+  Verification: `pytest apps/api/tests/test_accounting.py apps/api/tests/test_execution_runs.py apps/api/tests/test_production.py -q`
+  -> 25 passed; `ruff check` on all changed files -> passed; `alembic heads` ->
+  `d4e5f6a7b8c9 (head)`.
+  Next: 1.6 reporting filters, paginated run inspection, budgets/alerts, and 1.7
+  optional Qdrant in Compose.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
