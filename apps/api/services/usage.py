@@ -30,10 +30,10 @@ class UsageService:
         )
         assistant_query = (
             select(
-                Message.id,
-                Message.input_tokens,
-                Message.output_tokens,
-                Message.tokens_estimated,
+                func.count(Message.id),
+                func.coalesce(func.sum(Message.input_tokens), 0),
+                func.coalesce(func.sum(Message.output_tokens), 0),
+                func.count(Message.id).filter(Message.tokens_estimated.is_(True)),
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -41,10 +41,9 @@ class UsageService:
                 Message.role == "assistant",
             )
         )
-        assistant_rows = (await self._session.execute(assistant_query)).all()
-        answers = len(assistant_rows)
-        tokens = sum((row[1] or 0) + (row[2] or 0) for row in assistant_rows)
-        estimated = sum(1 for row in assistant_rows if row[3])
+        answers, input_tokens, output_tokens, estimated = (
+            await self._session.execute(assistant_query)
+        ).one()
         storage = await self._scalar(
             select(func.coalesce(func.sum(Document.size), 0)).where(
                 Document.workspace_id == workspace_id
@@ -70,8 +69,8 @@ class UsageService:
             workspace_id=workspace_id,
             queries=int(queries),
             answers=int(answers),
-            input_tokens=0,  # kept separate in the token total for v1
-            output_tokens=int(tokens),
+            input_tokens=int(input_tokens),
+            output_tokens=int(output_tokens),
             estimated_token_answers=int(estimated),
             documents=int(documents),
             storage_bytes=int(storage),

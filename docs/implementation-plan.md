@@ -78,7 +78,7 @@ Exit: reproducible setup instructions, recorded checks, and a clean checkpoint.
 
 Dependency: phase 0 checkpoint. Deliver in small independently tested commits.
 
-- [ ] 1.1 Fix input/output token totals with DB aggregation; preserve fields and
+- [x] 1.1 Fix input/output token totals with DB aggregation; preserve fields and
   historical counts; update UI total and separate inputs/outputs. Test workspace
   isolation, empty data, estimated counts and exclusion of user-message tokens.
 - [ ] 1.2 Add durable `execution_runs` and `execution_spans`: actor/workspace,
@@ -302,6 +302,23 @@ remain deferred until evidence justifies them.
 
 - 2026-11-27: preserved existing UI/runtime work in `f1ec737`; authored this plan,
   implementation prompt and research register. First implementation slice: 1.1.
+- 2026-11-27: plan/prompt/source register committed in `56fd639`. Implemented 1.1:
+  SQL aggregates now separate input/output and estimated-answer counts; UI shows
+  total plus each direction. Response fields are unchanged; `output_tokens` now
+  correctly means output only, so external consumers wanting a total must add both.
+  Existing rows are not rewritten; no migration required.
+  Verification: `.venv/Scripts/python.exe -m pytest apps/api/tests/test_production.py -q`
+  -> 15 passed; Ruff on usage service and both changed test files -> passed;
+  `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed; `git diff --check`
+  -> passed. New real-Postgres accounting test was attempted with
+  `pytest apps/api/tests/test_postgres_integration.py -k usage_token_aggregation -q -rs`
+  -> skipped: Docker engine pipe unavailable. Re-run before release with Docker
+  running or an isolated `TEST_DATABASE_URL`; never point integration tests at the
+  user's working database. Existing frontend ESLint config does not match this
+  TSX file, so focused ESLint warned that it was ignored; no lint pass claimed.
+  No fresh runtime health certification or full-suite baseline was performed.
+  Next: complete 0.3/0.4 runtime/baseline verification, then 1.2 durable run/span
+  schema and instrumentation. Remaining phase 1 steps and later phases are pending.
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

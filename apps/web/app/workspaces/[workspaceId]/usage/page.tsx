@@ -37,9 +37,11 @@ function Summary({ usage }: { usage: Usage }) {
       <StatRow label="Queries" value={formatNumber(usage.queries)} />
       <StatRow label="Answers" value={formatNumber(usage.answers)} />
       <StatRow
-        label="Tokens"
-        value={`${formatNumber(usage.output_tokens)}${usage.estimated_token_answers ? " (estimated)" : ""}`}
+        label="Total tokens"
+        value={`${formatNumber(usage.input_tokens + usage.output_tokens)}${usage.estimated_token_answers ? " (includes estimates)" : ""}`}
       />
+      <StatRow label="Input tokens" value={formatNumber(usage.input_tokens)} />
+      <StatRow label="Output tokens" value={formatNumber(usage.output_tokens)} />
       <StatRow label="Documents" value={formatNumber(usage.documents)} />
       <StatRow label="Storage" value={formatBytes(usage.storage_bytes)} />
       <StatRow

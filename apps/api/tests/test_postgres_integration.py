@@ -362,6 +362,53 @@ async def test_audit_foreign_keys_set_null_after_account_deletion(
         assert saved.actor_email == "pg-audit@example.com"
 
 
+async def test_usage_token_aggregation_on_postgres(
+    client: AsyncClient, postgres_env: PostgresEnv
+) -> None:
+    headers = await _register(client, "pg-usage@example.com")
+    wid = await _workspace(client, headers, "pg-usage")
+    async with postgres_env.factory() as session:
+        user_id = (
+            await session.execute(
+                select(User.id).where(User.email == "pg-usage@example.com")
+            )
+        ).scalar_one()
+        conversation = Conversation(
+            workspace_id=uuid.UUID(wid), user_id=user_id, title="Usage"
+        )
+        session.add(conversation)
+        await session.flush()
+        session.add_all(
+            [
+                Message(
+                    conversation_id=conversation.id,
+                    sequence=index,
+                    role=role,
+                    content="Usage fixture",
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    tokens_estimated=estimated,
+                )
+                for index, (role, input_tokens, output_tokens, estimated) in enumerate(
+                    [
+                        ("user", 999, 999, True),
+                        ("assistant", 13, 5, True),
+                        ("assistant", 7, 0, False),
+                    ]
+                )
+            ]
+        )
+        await session.commit()
+
+    response = await client.get(f"{API}/workspaces/{wid}/usage", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["answers"] == 2
+    assert body["input_tokens"] == 20
+    assert body["output_tokens"] == 5
+    assert body["estimated_token_answers"] == 1
+
+
 async def test_feedback_unique_and_cascade(
     client: AsyncClient, postgres_env: PostgresEnv
 ) -> None:

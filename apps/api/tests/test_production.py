@@ -317,7 +317,8 @@ async def test_usage_analytics_and_audit(
     body = usage.json()
     assert body["queries"] == 2
     assert body["answers"] == 2
-    assert body["output_tokens"] == 28  # (10 input + 4 output) x 2 answers
+    assert body["input_tokens"] == 20
+    assert body["output_tokens"] == 8
     assert body["documents"] == 2
     assert body["storage_bytes"] == 2 * len(TXT)
     assert body["feedback_up"] == 1
@@ -341,6 +342,44 @@ async def test_usage_analytics_and_audit(
     log = await client.get(f"{BASE}/workspaces/{wid}/audit-log", headers=headers)
     assert log.status_code == 200, log.text
     assert isinstance(log.json(), list)
+
+
+@pytest.mark.parametrize("answer_count", [0, 2])
+async def test_usage_token_totals_are_scoped_and_track_estimates(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    answer_count: int,
+) -> None:
+    headers = await _user(client, "token-totals@example.com")
+    wid = await _workspace(client, headers, "token-totals")
+    other_wid = await _workspace(client, headers, "other-token-totals")
+    await _seed_answers(session_factory, other_wid, "token-totals@example.com")
+
+    for index in range(answer_count):
+        _, user_id, assistant_id = await _seed_answers(
+            session_factory, wid, "token-totals@example.com"
+        )
+        async with session_factory() as session:
+            user_message = await session.get(Message, user_id)
+            assistant_message = await session.get(Message, assistant_id)
+            assert user_message is not None and assistant_message is not None
+            # User message counters must not double-count provider usage.
+            user_message.input_tokens = 999
+            user_message.output_tokens = 999
+            user_message.tokens_estimated = True
+            assistant_message.input_tokens = 0 if index == 0 else 31
+            assistant_message.output_tokens = 7 if index == 0 else 0
+            assistant_message.tokens_estimated = index == 0
+            await session.commit()
+
+    response = await client.get(f"{BASE}/workspaces/{wid}/usage", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["queries"] == answer_count
+    assert body["answers"] == answer_count
+    assert body["input_tokens"] == (31 if answer_count else 0)
+    assert body["output_tokens"] == (7 if answer_count else 0)
+    assert body["estimated_token_answers"] == (1 if answer_count else 0)
 
 
 async def test_analytics_and_audit_require_admin(

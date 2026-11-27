@@ -6,6 +6,8 @@ Read the public documentation at **/docs** on any running web deployment, or ope
 
 > Looking for the design rationale? Start with [docs/architecture.md](docs/architecture.md), the [retrieval quality numbers](docs/evaluation.md), the [decision log](docs/decisions.md), and [backup/restore](docs/backup.md).
 
+The next product iteration is tracked in the [persistent project assistant implementation plan](docs/implementation-plan.md), with a [continuation prompt for agents](docs/implementation-prompt.md) and [research/source register](docs/research-sources.md). The plan distinguishes existing capabilities from proposed work and records verified progress.
+
 ## Quick start (under 10 minutes)
 
 The production-style stack builds both images, starts Postgres/Redis/an S3-compatible object store/Ollama, runs migrations, starts the API, the ARQ worker, the web app and Caddy, and optionally seeds a demo workspace.
