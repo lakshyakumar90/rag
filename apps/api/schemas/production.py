@@ -63,3 +63,88 @@ class AuditEntryResponse(BaseModel):
     target_id: str | None
     details: dict | None
     created_at: datetime
+
+
+class UsageLedgerResponse(BaseModel):
+    workspace_id: uuid.UUID
+    events: int
+    input_tokens: int
+    output_tokens: int
+    measured_events: int
+    estimated_events: int
+    unknown_events: int
+    failed_or_incomplete_events: int
+    auxiliary_events: int
+    estimated_cost_usd: float
+    provider_cost_usd: float
+    monthly_limit_usd: float | None = None
+    alert_threshold_pct: int | None = None
+    alert_triggered: bool = False
+
+
+class ExecutionSpanResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    parent_span_id: uuid.UUID | None
+    operation: str
+    provider: str | None
+    model: str | None
+    attempt: int
+    status: str
+    error_category: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    duration_ms: int | None
+    diagnostics: dict | None
+
+
+class ExecutionRunSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    workspace_id: uuid.UUID | None
+    actor_user_id: uuid.UUID | None
+    project_id: uuid.UUID | None
+    conversation_id: uuid.UUID | None
+    operation: str
+    provider: str | None
+    model: str | None
+    status: str
+    error_category: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    duration_ms: int | None
+
+
+class ExecutionRunListResponse(BaseModel):
+    items: list[ExecutionRunSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class ExecutionRunDetailResponse(ExecutionRunSummary):
+    cancel_reason: str | None
+    diagnostics: dict | None
+    spans: list[ExecutionSpanResponse]
+
+
+class WorkspaceBudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    monthly_limit_usd: float | None = Field(default=None, ge=0.0)
+    alert_threshold_pct: int = Field(default=80, ge=1, le=100)
+    hard_stop: bool = False
+    retention_days: int = Field(default=90, ge=1, le=3650)
+
+
+class WorkspaceBudgetResponse(BaseModel):
+    workspace_id: uuid.UUID
+    monthly_limit_usd: float | None
+    alert_threshold_pct: int
+    hard_stop: bool
+    retention_days: int
+    last_alert_at: datetime | None
+    current_month_spend_usd: float
+    active_reserved_usd: float

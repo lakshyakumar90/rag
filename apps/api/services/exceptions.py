@@ -88,6 +88,12 @@ class OwnerRequiredError(DomainError):
     message = "Only a workspace owner can perform this action"
 
 
+class BudgetExceededError(DomainError):
+    status_code = 429
+    code = "BUDGET_EXCEEDED"
+    message = "Workspace monthly budget limit has been reached"
+
+
 class FileTooLargeError(DomainError):
     status_code = 413
     code = "FILE_TOO_LARGE"

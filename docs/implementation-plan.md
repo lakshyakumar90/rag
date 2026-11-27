@@ -94,10 +94,10 @@ Dependency: phase 0 checkpoint. Deliver in small independently tested commits.
 - [x] 1.5 Add versioned `model_prices`, currency, effective date and cost estimate;
   preserve provider-reported totals separately. Record failed/auxiliary attempts;
   backfill old message events once, labeling their provenance to avoid double counts.
-- [ ] 1.6 Add date/project/provider filters, paginated run inspection, budgets and
+- [x] 1.6 Add date/project/provider filters, paginated run inspection, budgets and
   alerts. Enforce budget reservations/reconciliation atomically for concurrent runs;
   define reporting retention and restrict detailed traces to authorized readers.
-- [ ] 1.7 Make Qdrant optional in dev/prod Compose, remove unconditional dependency
+- [x] 1.7 Make Qdrant optional in dev/prod Compose, remove unconditional dependency
   edges, validate enabled/disabled modes, and document explicit opt-in/backfill.
 
 Exit: every instrumented attempt is attributable and counted once; reported totals
@@ -365,6 +365,23 @@ remain deferred until evidence justifies them.
   `d4e5f6a7b8c9 (head)`.
   Next: 1.6 reporting filters, paginated run inspection, budgets/alerts, and 1.7
   optional Qdrant in Compose.
+- 2026-11-27: implemented 1.6 and 1.7. Added `WorkspaceBudget` and
+  `BudgetReservation` (`models/accounting.py`, migration `e5f6a7b8c9d0`),
+  atomic reservation/reconciliation (`AccountingService.reserve_budget`,
+  `reconcile_budget`, `BudgetExceededError`), and admin-only endpoints
+  `GET /workspaces/{id}/usage/ledger`, `GET /workspaces/{id}/runs`,
+  `GET /workspaces/{id}/runs/{run_id}`, `GET/PUT /workspaces/{id}/budget`.
+  Moved `qdrant` to `profiles: ["qdrant"]` in `docker-compose.yml` and
+  `docker-compose.prod.yml`, removed unconditional `qdrant` `depends_on` edges,
+  and documented `--profile qdrant` + `scripts/backfill_qdrant.py` in
+  `docs/docker-compose.md`.
+  Verification: `pytest apps/api/tests/test_accounting.py apps/api/tests/test_execution_runs.py apps/api/tests/test_production.py apps/api/tests/test_qdrant.py -q`
+  -> 32 passed; `ruff check` on changed files -> passed;
+  `docker compose -f docker-compose.yml config --services` excludes `qdrant` by
+  default; `docker compose -f docker-compose.prod.yml config -q` -> passed;
+  `alembic heads` -> `e5f6a7b8c9d0 (head)`.
+  Next: Phase 2 — projects and durable working context (2.1 `projects`, project
+  memberships, and project links).
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.

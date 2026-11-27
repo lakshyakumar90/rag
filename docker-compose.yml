@@ -161,6 +161,8 @@ services:
 
   qdrant:
     # Pinned on purpose: an unpinned Qdrant image can change storage format.
+    # Optional mirror (pgvector is default); opt in with `--profile qdrant`.
+    profiles: ["qdrant"]
     image: qdrant/qdrant:v1.12.1
     container_name: rag-qdrant
     ports:
@@ -208,8 +210,6 @@ services:
         condition: service_completed_successfully
       minio-create-bucket:
         condition: service_completed_successfully
-      qdrant:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
       interval: 5s
@@ -235,8 +235,6 @@ services:
         condition: service_completed_successfully
       minio-create-bucket:
         condition: service_completed_successfully
-      qdrant:
-        condition: service_healthy
     restart: unless-stopped
 
   # Dedicated CPU/memory-bounded worker for scanned PDF OCR (ingest-ocr queue).
@@ -257,8 +255,6 @@ services:
         condition: service_completed_successfully
       minio-create-bucket:
         condition: service_completed_successfully
-      qdrant:
-        condition: service_healthy
     restart: unless-stopped
 
   reranker:

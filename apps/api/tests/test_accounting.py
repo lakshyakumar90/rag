@@ -268,3 +268,115 @@ async def test_chat_records_usage_events_for_success_and_failure(
         assert summary["failed_or_incomplete_events"] == 1
         assert summary["input_tokens"] == 30
         assert summary["output_tokens"] == 8
+
+
+@pytest.mark.asyncio
+async def test_budget_reservation_reconciliation_and_hard_stop(
+    session_factory,
+) -> None:
+    from services.exceptions import BudgetExceededError
+    from services.execution import ExecutionService
+
+    async with session_factory() as session:
+        ws, user = await _make_ws_and_user(
+            session, "Budget WS", "budget-ws", "budget@example.com"
+        )
+        acct = AccountingService(session)
+        await acct.upsert_budget(
+            ws.id,
+            monthly_limit_usd=1.0,
+            alert_threshold_pct=80,
+            hard_stop=True,
+            retention_days=30,
+        )
+        exec_svc = ExecutionService(session)
+        r1 = await exec_svc.start_run(
+            operation="chat.complete", workspace_id=ws.id, actor_user_id=user.id
+        )
+        r2 = await exec_svc.start_run(
+            operation="chat.complete", workspace_id=ws.id, actor_user_id=user.id
+        )
+
+        res1, alert1 = await acct.reserve_budget(ws.id, r1.id, "0.85")
+        assert res1 is not None
+        assert alert1 is True
+
+        # Second concurrent run exceeds 1.0 USD hard stop (0.85 + 0.25 > 1.0).
+        with pytest.raises(BudgetExceededError):
+            await acct.reserve_budget(ws.id, r2.id, "0.25")
+
+        # Reconcile first run to actual 0.20 USD; now second run fits!
+        await acct.reconcile_budget(r1.id, actual_usd="0.20")
+        res2, alert2 = await acct.reserve_budget(ws.id, r2.id, "0.25")
+        assert res2 is not None
+        assert alert2 is False
+
+
+@pytest.mark.asyncio
+async def test_runs_and_budget_endpoints_require_admin_and_filter(
+    client, session_factory
+) -> None:
+    from core.security import create_access_token
+    from models import Membership
+
+    async with session_factory() as session:
+        ws, owner = await _make_ws_and_user(
+            session, "Admin WS", "admin-ws", "owner-runs@example.com"
+        )
+        member = User(
+            id=uuid.uuid4(), email="member-runs@example.com", password_hash="x"
+        )
+        session.add(member)
+        await session.flush()
+        session.add_all(
+            [
+                Membership(
+                    id=uuid.uuid4(),
+                    workspace_id=ws.id,
+                    user_id=owner.id,
+                    role=MembershipRole.OWNER,
+                ),
+                Membership(
+                    id=uuid.uuid4(),
+                    workspace_id=ws.id,
+                    user_id=member.id,
+                    role=MembershipRole.MEMBER,
+                ),
+            ]
+        )
+        await session.commit()
+
+    member_headers = {
+        "Authorization": f"Bearer {create_access_token(member.id)}"
+    }
+    owner_headers = {
+        "Authorization": f"Bearer {create_access_token(owner.id)}"
+    }
+
+    # Member cannot read detailed runs or ledger or update budget.
+    r_mem = await client.get(
+        f"/api/v1/workspaces/{ws.id}/runs", headers=member_headers
+    )
+    assert r_mem.status_code == 403
+
+    r_put = await client.put(
+        f"/api/v1/workspaces/{ws.id}/budget",
+        headers=owner_headers,
+        json={"monthly_limit_usd": 25.0, "alert_threshold_pct": 75, "hard_stop": True},
+    )
+    assert r_put.status_code == 200
+    assert r_put.json()["monthly_limit_usd"] == 25.0
+
+    r_runs = await client.get(
+        f"/api/v1/workspaces/{ws.id}/runs?limit=10&offset=0",
+        headers=owner_headers,
+    )
+    assert r_runs.status_code == 200
+    assert r_runs.json()["total"] == 0
+
+    r_ledger = await client.get(
+        f"/api/v1/workspaces/{ws.id}/usage/ledger?provider=openai",
+        headers=owner_headers,
+    )
+    assert r_ledger.status_code == 200
+    assert r_ledger.json()["monthly_limit_usd"] == 25.0

@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -126,4 +127,70 @@ class UsageEvent(BaseModel):
         Index("ix_usage_events_ws_recorded", "workspace_id", "recorded_at"),
         Index("ix_usage_events_run_recorded", "run_id", "recorded_at"),
         Index("ix_usage_events_prov_model", "provider", "model", "recorded_at"),
+    )
+
+
+class WorkspaceBudget(BaseModel):
+    """Per-workspace budget limit, alert threshold, and reporting retention."""
+
+    __tablename__ = "workspace_budgets"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    monthly_limit_usd: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 6), nullable=True
+    )
+    alert_threshold_pct: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=80
+    )
+    hard_stop: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    retention_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=90
+    )
+    last_alert_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class BudgetReservation(BaseModel):
+    """Atomic budget reservation and reconciliation record for concurrent runs."""
+
+    __tablename__ = "budget_reservations"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("execution_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    reserved_usd: Mapped[Decimal] = mapped_column(Numeric(12, 8), nullable=False)
+    actual_usd: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 8), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="reserved"
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_budget_res_ws_status_exp",
+            "workspace_id",
+            "status",
+            "expires_at",
+        ),
     )

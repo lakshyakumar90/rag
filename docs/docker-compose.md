@@ -11,7 +11,7 @@ This stack provides local infrastructure for the RAG app.
 | Object storage (S3) | `localstack/localstack:3.8.0` | `9000` on host → `4566` in the network | `minio_data` volume; no console port |
 | Bucket init | `localstack/localstack:3.8.0` | — | One-shot container; creates `${MINIO_BUCKET:-rag}` with `aws` after the service is healthy |
 | Web | `rag-web:local` (`apps/web/Dockerfile`) | `3000` | Next.js frontend |
-| Qdrant | `qdrant/qdrant:v1.12.1` | `6333` on loopback | `qdrant_data` volume; optional mirror (disabled by default via `QDRANT_ENABLED=false`) |
+| Qdrant (`qdrant` profile) | `qdrant/qdrant:v1.12.1` | `6333` on loopback | `qdrant_data` volume; optional mirror (disabled by default via `QDRANT_ENABLED=false`, opt in via `--profile qdrant`) |
 | Migrate | `rag-api:local` (`apps/api/Dockerfile`) | — | One-shot `alembic upgrade head` |
 | API (`docker-api` profile) | `rag-api:local` | `8000` | Opt-in via `--profile docker-api`; default local dev runs the API natively on Windows via `scripts/run-api-native.ps1` |
 | Worker (`worker`, `worker-ocr`) | `rag-api:local` | — | `FastWorkerSettings` (`ingest-fast`) and `OcrWorkerSettings` (`ingest-ocr`, `mem_limit: 2g`) |
@@ -32,6 +32,11 @@ pwsh -File scripts/run-api-native.ps1
 
 # Optional: run the API in Docker instead (CLI providers disabled)
 docker compose --profile docker-api up -d
+
+# Optional: enable Qdrant mirror (pgvector is the default)
+docker compose --profile qdrant up -d
+# Backfill existing chunks before setting QDRANT_ENABLED=true:
+# .venv/Scripts/python.exe scripts/backfill_qdrant.py --verify
 ```
 
 Check status:

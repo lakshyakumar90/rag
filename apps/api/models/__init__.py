@@ -1,5 +1,10 @@
 from models.access import DocumentGrant, EmbeddingProfile, QueryCacheEntry
-from models.accounting import ModelPrice, UsageEvent
+from models.accounting import (
+    BudgetReservation,
+    ModelPrice,
+    UsageEvent,
+    WorkspaceBudget,
+)
 from models.ai import UserAIDefaults
 from models.base import Base, BaseModel
 from models.conversation import Conversation, Message
@@ -23,6 +28,7 @@ __all__ = [
     "UserAIDefaults",
     "Base",
     "BaseModel",
+    "BudgetReservation",
     "Conversation",
     "Document",
     "DocumentGrant",
@@ -51,5 +57,6 @@ __all__ = [
     "UsageEvent",
     "User",
     "Workspace",
+    "WorkspaceBudget",
     "WorkspaceMemory",
 ]
