@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from api.v1.endpoints.account import router as account_router
+from api.v1.endpoints.actions import router as actions_router
 from api.v1.endpoints.agent import router as agent_router
 from api.v1.endpoints.ai import router as ai_router
 from api.v1.endpoints.auth import router as auth_router
@@ -19,6 +20,7 @@ from api.v1.endpoints.projects import router as projects_router
 from api.v1.endpoints.provider_configs import router as provider_configs_router
 from api.v1.endpoints.retrieval import router as retrieval_router
 from api.v1.endpoints.users import router as users_router
+from api.v1.endpoints.workflows import router as workflows_router
 from api.v1.endpoints.workspaces import router as workspaces_router
 
 router = APIRouter()
@@ -36,6 +38,8 @@ router.include_router(conversations_router)
 router.include_router(production_router)
 router.include_router(projects_router)
 router.include_router(connectors_router)
+router.include_router(workflows_router)
+router.include_router(actions_router)
 router.include_router(account_router)
 router.include_router(ai_router)
 router.include_router(agent_router)

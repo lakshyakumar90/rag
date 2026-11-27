@@ -5,6 +5,7 @@ from models.accounting import (
     UsageEvent,
     WorkspaceBudget,
 )
+from models.action import ActionRequest, ScheduledProjectUpdate
 from models.ai import UserAIDefaults
 from models.base import Base, BaseModel
 from models.connector import (
@@ -48,9 +49,16 @@ from models.provider_config import ProviderConfig
 from models.qdrant import QdrantSyncState
 from models.refresh_token import RefreshToken
 from models.user import User
+from models.workflow import (
+    ProjectArtifact,
+    ProjectArtifactVersion,
+    WorkflowRun,
+    WorkflowStep,
+)
 from models.workspace import Workspace
 
 __all__ = [
+    "ActionRequest",
     "AuditLog",
     "UserAIDefaults",
     "Base",
@@ -90,6 +98,8 @@ __all__ = [
     "OnlineEvalPolicy",
     "OnlineEvalSample",
     "Project",
+    "ProjectArtifact",
+    "ProjectArtifactVersion",
     "ProjectBrief",
     "ProjectDecision",
     "ProjectMembership",
@@ -99,8 +109,11 @@ __all__ = [
     "QdrantSyncState",
     "QueryCacheEntry",
     "RefreshToken",
+    "ScheduledProjectUpdate",
     "UsageEvent",
     "User",
+    "WorkflowRun",
+    "WorkflowStep",
     "Workspace",
     "WorkspaceBudget",
     "WorkspaceMemory",

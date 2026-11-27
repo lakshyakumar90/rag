@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { Input } from "../../../../components/ui/input";
+import { authFetch } from "../../../../lib/auth-client";
 import { projectsApi, type ProjectTask } from "../../../../lib/api/projects";
 
 export default function ProjectsPage() {
@@ -22,6 +23,12 @@ export default function ProjectsPage() {
   const [decisionContent, setDecisionContent] = useState("");
   const [decisionKind, setDecisionKind] = useState<"decision" | "constraint" | "open_question">("decision");
   const [taskTitle, setTaskTitle] = useState("");
+  const [weeklyArtifact, setWeeklyArtifact] = useState<{
+    id: string;
+    title: string;
+    status: string;
+    current_version: number;
+  } | null>(null);
 
   const projects = useQuery({
     queryKey: ["projects", workspaceId],
@@ -140,6 +147,52 @@ export default function ProjectsPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const generateWeeklyUpdate = useMutation({
+    mutationFn: async () => {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/projects/${activeId!}/workflows/weekly-update`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            idempotency_key: `weekly-${activeId}-${Date.now()}`,
+            execute_now: true,
+          }),
+        },
+      );
+      if (!res.ok) throw new Error("Failed to generate weekly update");
+      return (await res.json()) as {
+        artifact: { id: string; title: string; status: string; current_version: number } | null;
+      };
+    },
+    onSuccess: (data) => {
+      setWeeklyArtifact(data.artifact);
+      toast.success("Weekly update draft generated");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const approveArtifact = useMutation({
+    mutationFn: async (artifactId: string) => {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/projects/${activeId!}/artifacts/${artifactId}/approve`,
+        { method: "POST" },
+      );
+      if (!res.ok) throw new Error("Approve failed");
+      return (await res.json()) as {
+        id: string;
+        title: string;
+        status: string;
+        current_version: number;
+      };
+    },
+    onSuccess: (art) => {
+      setWeeklyArtifact(art);
+      toast.success("Weekly update approved");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
@@ -222,12 +275,38 @@ export default function ProjectsPage() {
                   {overview.data.conversation_count} conversations
                 </p>
               </div>
-              <Link href={`/workspaces/${workspaceId}/chat?project=${overview.data.project.id}`}>
-                <Button size="sm" variant="outline">
-                  <MessageSquare className="mr-1.5 h-3.5 w-3.5" /> Resume in Chat
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={generateWeeklyUpdate.isPending}
+                  onClick={() => generateWeeklyUpdate.mutate()}
+                >
+                  Generate Weekly Update
                 </Button>
-              </Link>
+                <Link href={`/workspaces/${workspaceId}/chat?project=${overview.data.project.id}`}>
+                  <Button size="sm" variant="outline">
+                    <MessageSquare className="mr-1.5 h-3.5 w-3.5" /> Resume in Chat
+                  </Button>
+                </Link>
+              </div>
             </div>
+            {weeklyArtifact ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent/5 p-3 text-[12px]">
+                <span>
+                  <strong>{weeklyArtifact.title}</strong> · v{weeklyArtifact.current_version} ·{" "}
+                  <Badge>{weeklyArtifact.status}</Badge>
+                </span>
+                {weeklyArtifact.status !== "approved" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => approveArtifact.mutate(weeklyArtifact.id)}
+                  >
+                    Approve Artifact
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
 
             <section className="grid gap-4 md:grid-cols-2">
               <div className="rounded-xl border border-border bg-card p-4">

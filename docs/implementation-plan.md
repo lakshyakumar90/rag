@@ -227,16 +227,16 @@ revoked content merely to maintain availability. References: R1-R3, R8-R10.
 
 Dependencies: project state, scoped memory, source versions and workflow evals.
 
-- [ ] 6.1 Add versioned workflow definitions with typed inputs/outputs. Start with
+- [x] 6.1 Add versioned workflow definitions with typed inputs/outputs. Start with
   one code-defined weekly-update template rather than a general visual builder.
-- [ ] 6.2 Persist workflow runs, steps, checkpoints, cancellation, retry state,
+- [x] 6.2 Persist workflow runs, steps, checkpoints, cancellation, retry state,
   evidence, memory references and per-step costs. Resume safely after worker restart.
-- [ ] 6.3 Generate an editable artifact: accomplishments, approved decisions, scope
+- [x] 6.3 Generate an editable artifact: accomplishments, approved decisions, scope
   changes, blockers, owner-tagged next steps and citations. Represent unsupported
   sections as missing information. Version human edits and approvals separately.
-- [ ] 6.4 Add artifact preview/edit/history/export and evidence inspection. Approved
+- [x] 6.4 Add artifact preview/edit/history/export and evidence inspection. Approved
   artifacts may propose memories; drafts do not self-validate their own claims.
-- [ ] 6.5 Evaluate complete tasks and run memory-on/off comparisons; collect explicit
+- [x] 6.5 Evaluate complete tasks and run memory-on/off comparisons; collect explicit
   acceptance/edit feedback and separate observed outcomes from inferred time saved.
 
 Exit: a user resumes a project, produces and edits a sourced update, approves it,
@@ -247,16 +247,16 @@ artifacts. Rollback: disable template launch, preserve approved artifacts and hi
 
 Dependencies: durable runs, artifacts, connector access and task evaluation.
 
-- [ ] 7.1 Define action adapters (MCP/OpenAPI where appropriate) with allowlisted
+- [x] 7.1 Define action adapters (MCP/OpenAPI where appropriate) with allowlisted
   operations, typed schemas, actor credentials, deadlines and audit records.
-- [ ] 7.2 Implement draft -> pending approval -> executing -> succeeded/failed/unknown
+- [x] 7.2 Implement draft -> pending approval -> executing -> succeeded/failed/unknown
   state machine. Bind approval to exact payload hash/version, actor, scope and expiry;
   re-check permissions immediately before execution. Changed payload requires approval.
-- [ ] 7.3 Use idempotency and provider reconciliation; uncertain external outcomes
+- [x] 7.3 Use idempotency and provider reconciliation; uncertain external outcomes
   require status checks rather than blind retries. Surface irreversible side effects.
-- [ ] 7.4 Add one action, such as creating an approved project ticket; dry-run it in
+- [x] 7.4 Add one action, such as creating an approved project ticket; dry-run it in
   evals and test revocation, replay, injection and timeout behavior.
-- [ ] 7.5 Add opt-in scheduled updates/change summaries with timezone, deduplication,
+- [x] 7.5 Add opt-in scheduled updates/change summaries with timezone, deduplication,
   recipient authorization and notification preferences; do not send messages merely
   because a workflow generated text. Show what changed and its evidence.
 
@@ -441,6 +441,21 @@ remain deferred until evidence justifies them.
   -> passed; `ruff check` on Phase 5 files -> passed;
   `alembic heads` -> `c3d4e5f6a7b9 (head)`; `git diff --check` -> passed.
   Next: Phase 6 — first end-to-end deliverable workflow (weekly update).
+- 2026-11-27: implemented Phase 6 (6.1–6.5) and Phase 7 (7.1–7.5). Added
+  `WorkflowRun`, `WorkflowStep`, `ProjectArtifact`, and `ProjectArtifactVersion`
+  (`models/workflow.py`, migration `d4e5f6a7b8d0`) plus `WeeklyUpdateWorkflowService`
+  (`services/workflows.py`) and endpoints (`api/v1/endpoints/workflows.py`), plus
+  Generate/Approve Weekly Update UI in `projects/page.tsx`. Added `ActionRequest`
+  and `ScheduledProjectUpdate` (`models/action.py`, migration `e5f6a7b8c9d1`),
+  `ActionService` (`services/actions.py` with exact-payload hash binding,
+  expiry, timeout->unknown reconciliation, dry-run, and deduplicated opt-in
+  schedules), and endpoints (`api/v1/endpoints/actions.py`).
+  Verification: `pytest apps/api/tests/test_workflows_and_actions.py -q` ->
+  passed; `ruff check` on Phase 6/7 files -> passed;
+  `pnpm -C apps/web exec tsc --noEmit --pretty false` -> passed;
+  `alembic heads` -> `e5f6a7b8c9d1 (head)`; `git diff --check` -> passed.
+  Next: Phase 8 — pilot, hardening and measured scaling (requires live pilot
+  deployment and Docker/Postgres benchmarking).
 
 Estimates should be assigned after the baseline and first vertical slice. Do not
 promise a fixed schedule for all phases before validating product scope and quality.
