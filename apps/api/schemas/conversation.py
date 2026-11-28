@@ -22,6 +22,12 @@ class ConversationSelectionRequest(BaseModel):
     model: str | None = Field(default=None, max_length=160)
 
 
+class ConversationPinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pinned: bool
+
+
 class ConversationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -29,6 +35,7 @@ class ConversationResponse(BaseModel):
     workspace_id: uuid.UUID
     user_id: uuid.UUID
     title: str
+    pinned: bool = False
     provider: str | None = None
     model: str | None = None
     created_at: datetime

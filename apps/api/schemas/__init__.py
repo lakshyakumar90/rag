@@ -35,6 +35,7 @@ from schemas.chat import ChatRequest, ChatResponse, Citation, SourceRef
 from schemas.cli import CLIStatusResponse, CLIToolStatusResponse
 from schemas.conversation import (
     ConversationCreate,
+    ConversationPinRequest,
     ConversationResponse,
     ConversationSelectionRequest,
     MessageResponse,
@@ -100,6 +101,7 @@ __all__ = [
     "CLIToolStatusResponse",
     "ConnectionTestResponse",
     "ConversationCreate",
+    "ConversationPinRequest",
     "ConversationResponse",
     "ConversationSelectionRequest",
     "DocumentHit",

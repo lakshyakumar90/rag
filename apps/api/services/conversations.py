@@ -65,6 +65,19 @@ class ConversationService:
         await self._session.refresh(conversation)
         return ConversationResponse.model_validate(conversation)
 
+    async def set_pinned(
+        self,
+        context: WorkspaceContext,
+        conversation_id: uuid.UUID,
+        pinned: bool,
+    ) -> ConversationResponse:
+        """Pin or unpin a conversation in the user's sidebar."""
+        conversation = await self.get(context, conversation_id)
+        conversation.pinned = pinned
+        await self._session.commit()
+        await self._session.refresh(conversation)
+        return ConversationResponse.model_validate(conversation)
+
     async def list_for_user(
         self, context: WorkspaceContext
     ) -> list[ConversationResponse]:

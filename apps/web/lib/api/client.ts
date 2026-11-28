@@ -20,7 +20,9 @@ export type DocumentPage = Omit<S["DocumentPage"], "items"> & {
 export type Member = S["MemberResponse"];
 export type Invitation = S["InvitationResponse"];
 export type InvitationCreated = S["InvitationCreatedResponse"];
-export type Conversation = S["ConversationResponse"];
+export type Conversation = S["ConversationResponse"] & {
+  pinned?: boolean;
+};
 export type Message = S["MessageResponse"] & {
   confidence_score?: number | null;
   confidence_level?: string | null;
@@ -318,6 +320,19 @@ export const api = {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider, model }),
+      },
+    ),
+  pinConversation: (
+    workspaceId: string,
+    conversationId: string,
+    pinned: boolean,
+  ) =>
+    apiRequest<Conversation>(
+      `/api/v1/workspaces/${workspaceId}/conversations/${conversationId}/pin`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned }),
       },
     ),
   acceptInvitation: (token: string) =>

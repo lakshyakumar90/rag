@@ -33,7 +33,7 @@ function StatRow({ label, value }: { label: string; value: string }) {
 
 function Summary({ usage }: { usage: Usage }) {
   return (
-    <div className="max-w-xl">
+    <div className="grid w-full gap-x-10 md:grid-cols-2">
       <StatRow label="Queries" value={formatNumber(usage.queries)} />
       <StatRow label="Answers" value={formatNumber(usage.answers)} />
       <StatRow

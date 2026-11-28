@@ -250,7 +250,7 @@ export function AppShell({
   return (
     <div className="min-h-dvh">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-border bg-surface lg:flex">
-        <div className="flex h-16 items-center gap-2.5 border-b border-border px-4">
+        <div className="flex h-14 items-center gap-2.5 border-b border-border px-4">
           <BrandMark className="size-8 rounded-[10px]" />
           <BrandName />
         </div>
@@ -332,7 +332,7 @@ export function AppShell({
         <div
           className={cn(
             "flex shrink-0 items-center justify-between gap-3",
-            fillViewport ? "min-h-14 border-b border-border bg-surface/70 px-4 lg:px-6" : "mb-6",
+            fillViewport ? "h-14 border-b border-border bg-surface/70 px-4 lg:px-6" : "mb-6",
           )}
         >
           <div>

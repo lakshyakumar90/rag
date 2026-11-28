@@ -21,7 +21,12 @@ class ConversationRepository:
                 Conversation.workspace_id == workspace_id,
                 Conversation.user_id == user_id,
             )
-            .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+            .order_by(
+                Conversation.pinned.desc(),
+                Conversation.updated_at.desc(),
+                Conversation.created_at.desc(),
+                Conversation.id.desc(),
+            )
         )
         return list(result.scalars().all())
 

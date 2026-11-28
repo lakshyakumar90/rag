@@ -45,6 +45,9 @@ class Conversation(BaseModel):
         index=True,
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    pinned: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     # Per-conversation override of the user's Settings defaults. Null means
     # "use the default", so existing conversations keep their old behavior.
     provider: Mapped[str | None] = mapped_column(String(100), nullable=True)

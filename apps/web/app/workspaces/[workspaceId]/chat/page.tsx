@@ -9,6 +9,8 @@ import {
   BookOpen,
   History,
   MessageSquare,
+  Pin,
+  PinOff,
   Plus,
   Sparkles,
   Square,
@@ -22,7 +24,6 @@ import { RowSkeleton } from "../../../../components/ui/skeleton";
 import { Badge } from "../../../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../../components/ui/dialog";
 import { type ConfidenceBreakdown } from "../../../../components/confidence-badge";
-import { CreateProjectDialog } from "../../../../components/create-project-dialog";
 import { ChatFeedbackDialog } from "../../../../components/chat/chat-feedback-dialog";
 import { ChatMessageItem } from "../../../../components/chat/chat-message-item";
 import type { DisplayMessage, SourceRef, ToolActivity } from "../../../../components/chat/chat-types";
@@ -86,6 +87,7 @@ export default function ChatPage() {
   const [streaming, setStreaming] = useState(() => initialSession.streaming);
   const [regenerating, setRegenerating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
+  const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
   const busy = streaming || regenerating;
   const [agentMode, setAgentMode] = useState(false);
   const [toolActivity, setToolActivity] = useState<Record<string, ToolActivity[]>>({});
@@ -239,6 +241,26 @@ export default function ChatPage() {
     },
     onError: () => toast.error("Could not delete conversation"),
   });
+
+  const pinConversation = useMutation({
+    mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
+      api.pinConversation(workspaceId, id, pinned),
+    onSuccess: (updated) => {
+      refreshConversations();
+      toast.success(updated.pinned ? "Conversation pinned" : "Conversation unpinned");
+    },
+    onError: () => toast.error("Could not update pin state"),
+  });
+
+  function handleProjectChange(nextVal: string) {
+    const nextProject = nextVal === "__workspace" ? "" : nextVal;
+    if (nextProject === projectId) return;
+    if (conversationId && messages.length > 0) {
+      setPendingProjectId(nextProject);
+      return;
+    }
+    setProjectId(nextProject);
+  }
 
   const feedback = useMutation({
     mutationFn: ({
@@ -621,7 +643,9 @@ export default function ChatPage() {
       <div className="px-2 text-xs font-medium text-muted-foreground">Recent conversations</div>
       <div className="flex flex-col gap-1">
         {isLoading && <RowSkeleton lines={2} />}
-        {conversations?.map((conversation: Conversation) => (
+        {[...(conversations ?? [])]
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+          .map((conversation: Conversation) => (
           <div key={conversation.id} className={`group flex min-w-0 items-center gap-0.5 rounded-lg border px-1 ${conversation.id === conversationId ? "border-border bg-muted" : "border-transparent hover:bg-surface-raised"}`}>
             <button
               type="button"
@@ -633,6 +657,22 @@ export default function ChatPage() {
               <MessageSquare size={14} className="shrink-0 text-muted-foreground" />
               <span className="truncate">{conversation.title}</span>
             </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className={`h-8 w-8 shrink-0 ${conversation.pinned ? "text-accent opacity-100" : "text-muted-foreground lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"}`}
+              aria-label={conversation.pinned ? "Unpin conversation" : "Pin conversation"}
+              title={conversation.pinned ? "Unpin conversation" : "Pin conversation"}
+              disabled={busy || pinConversation.isPending}
+              onClick={() =>
+                pinConversation.mutate({
+                  id: conversation.id,
+                  pinned: !conversation.pinned,
+                })
+              }
+            >
+              {conversation.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+            </Button>
             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
               aria-label="Delete conversation" title="Delete conversation" disabled={busy || removeConversation.isPending}
               onClick={() => setDeleteTarget(conversation)}>
@@ -672,7 +712,7 @@ export default function ChatPage() {
             </span>
             <Select
               value={projectId || "__workspace"}
-              onValueChange={(val) => setProjectId(val === "__workspace" ? "" : val)}
+              onValueChange={handleProjectChange}
             >
               <SelectTrigger aria-label="Project scope" className="h-8 w-52 text-[12px]">
                 <SelectValue />
@@ -686,11 +726,6 @@ export default function ChatPage() {
                 ))}
               </SelectContent>
             </Select>
-            <CreateProjectDialog
-              workspaceId={workspaceId}
-              size="sm"
-              variant="outline"
-            />
             {projectOverview.data ? (
               <span className="text-[11px] text-muted-foreground">
                 {projectOverview.data.tasks.filter((t) => t.state !== "done" && t.state !== "cancelled").length} open tasks
@@ -945,6 +980,56 @@ export default function ChatPage() {
               }}
             >
               {removeConversation.isPending ? "Deleting…" : "Delete"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={pendingProjectId !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingProjectId(null);
+        }}
+      >
+        <DialogContent className="p-5">
+          <DialogTitle className="text-[14px] font-semibold">
+            Switch project scope?
+          </DialogTitle>
+          <DialogDescription className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+            This conversation already has messages. You can continue in this chat
+            with the newly selected project scope, or start a fresh chat for it.
+          </DialogDescription>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setPendingProjectId(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (pendingProjectId !== null) setProjectId(pendingProjectId);
+                setPendingProjectId(null);
+              }}
+            >
+              Continue in this chat
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={createConversation.isPending}
+              onClick={() => {
+                if (pendingProjectId !== null) setProjectId(pendingProjectId);
+                setPendingProjectId(null);
+                createConversation.mutate();
+              }}
+            >
+              Open in a new chat
             </Button>
           </div>
         </DialogContent>

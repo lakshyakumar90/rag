@@ -13,6 +13,7 @@ from api.v1.dependencies import (
 from schemas import (
     ChatResponse,
     ConversationCreate,
+    ConversationPinRequest,
     ConversationResponse,
     ConversationSelectionRequest,
     MessageResponse,
@@ -105,6 +106,20 @@ async def set_selection(
     return await service.set_selection(
         context, conversation_id, payload.provider, payload.model
     )
+
+
+@router.patch(
+    "/{workspace_id}/conversations/{conversation_id}/pin",
+    response_model=ConversationResponse,
+    summary="Pin or unpin a conversation",
+)
+async def pin_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationPinRequest,
+    context: MemberContext,
+    service: Annotated[ConversationService, Depends(get_conversation_service)],
+) -> ConversationResponse:
+    return await service.set_pinned(context, conversation_id, payload.pinned)
 
 
 @router.post(

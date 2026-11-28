@@ -366,14 +366,22 @@ class DocumentService:
     async def download_bytes(
         self, context: WorkspaceContext, document_id: uuid.UUID
     ) -> tuple[DocumentResponse, bytes]:
-        doc = await self.get(context, document_id)
+        workspace_id = context.workspace.id
+        document = await self._documents.get(workspace_id, document_id)
+        if document is None:
+            raise DocumentNotFoundError()
+        role = getattr(context.role, "value", context.role)
+        if not await self._access.can_access(
+            workspace_id, context.user.id, str(role), document_id
+        ):
+            raise DocumentNotFoundError()
         try:
             data = await self._storage.download(
-                str(context.workspace.id), doc.storage_key
+                str(workspace_id), document.storage_key
             )
         except StorageError as exc:
             raise StorageUnavailableError() from exc
-        return doc, data
+        return DocumentResponse.model_validate(document), data
 
 
 class ByteStream(Protocol):
