@@ -5,21 +5,38 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { api, type AIProviderOption } from "../../lib/api/client";
 
 export function ProviderTestRow({ option }: { option: AIProviderOption }) {
   const [model, setModel] = useState(option.default_model ?? "");
+  const [manual, setManual] = useState(false);
   const models = useQuery({
     queryKey: ["ai-models", option.id],
     queryFn: () => api.aiModels(option.id, option.config_id ?? undefined),
-    enabled: option.discovery,
+    enabled: option.discovery && option.available,
     staleTime: 300_000,
-    retry: false,
+    retry: 1,
   });
   const test = useMutation({
     mutationFn: () =>
       api.testAIProvider(option.id, model.trim() || null, option.config_id ?? null),
   });
+
+  const discovered = [
+    ...new Set(
+      [option.default_model, ...(models.data?.models ?? []), model].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  ];
+  const showSelect = !manual && discovered.length > 0;
 
   return (
     <div className="grid gap-x-3 gap-y-1.5 border-b border-border px-2 py-3 text-[12px] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
@@ -30,19 +47,44 @@ export function ProviderTestRow({ option }: { option: AIProviderOption }) {
         </p>
       </div>
       <div className="flex min-w-0 items-center gap-2">
-        <Input
-          aria-label={`Model for ${option.label}`}
-          list={`models-${option.id}`}
-          placeholder={option.manual_model ? "Model ID (type or choose)" : "Model"}
-          value={model}
-          maxLength={160}
-          onChange={(event) => setModel(event.target.value)}
-        />
-        <datalist id={`models-${option.id}`}>
-          {(models.data?.models ?? []).map((id) => (
-            <option key={id} value={id} />
-          ))}
-        </datalist>
+        {showSelect ? (
+          <Select
+            value={model || "__default"}
+            disabled={!option.available}
+            onValueChange={(value) => {
+              if (value === "__manual") {
+                setManual(true);
+              } else {
+                setModel(value === "__default" ? "" : value);
+              }
+            }}
+          >
+            <SelectTrigger aria-label={`Model for ${option.label}`} className="w-full min-w-0">
+              <SelectValue placeholder="Choose model" />
+            </SelectTrigger>
+            <SelectContent className="max-h-72 max-w-[min(24rem,85vw)]">
+              <SelectItem value="__default">
+                {option.default_model ? `${option.default_model} (default)` : "Default model"}
+              </SelectItem>
+              {discovered.map((id) => (
+                <SelectItem key={id} value={id}>
+                  {id}
+                </SelectItem>
+              ))}
+              {option.manual_model ? (
+                <SelectItem value="__manual">Enter model ID…</SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+        ) : (
+          <Input
+            aria-label={`Model for ${option.label}`}
+            placeholder={option.manual_model ? "Model ID (type or choose)" : "Model"}
+            value={model}
+            maxLength={160}
+            onChange={(event) => setModel(event.target.value)}
+          />
+        )}
       </div>
       <div className="flex items-center justify-start sm:justify-end">
         <Button

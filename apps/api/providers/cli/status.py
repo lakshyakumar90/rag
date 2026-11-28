@@ -37,10 +37,12 @@ class CLIStatus:
     tools: dict[str, CLIToolStatus]
 
 
-async def _probe(command: list[str], limit: int = 500) -> tuple[int, str]:
+async def _probe(
+    command: list[str], limit: int = 500, timeout: float = 10
+) -> tuple[int, str]:
     try:
         if os.name == "nt":
-            result = await run_windows(command, 10)
+            result = await run_windows(command, timeout)
             return result.returncode, result.stdout.decode(errors="replace")[:limit]
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -48,7 +50,7 @@ async def _probe(command: list[str], limit: int = 500) -> tuple[int, str]:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, _stderr = await asyncio.wait_for(process.communicate(), timeout=10)
+        stdout, _stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
         return process.returncode or 0, stdout.decode(errors="replace")[:limit]
     except (TimeoutError, subprocess.TimeoutExpired, OSError):
         return 127, ""
@@ -101,7 +103,9 @@ async def cli_models(provider: str) -> list[str]:
     if not get_settings().enable_cli_providers or running_in_container():
         return []
     if provider == "cli-opencode":
-        code, output = await _probe(["opencode", "models"], limit=100_000)
+        code, output = await _probe(
+            ["opencode", "models"], limit=100_000, timeout=20
+        )
         entries = output.splitlines() if code == 0 else []
     else:
         home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))

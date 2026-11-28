@@ -40,6 +40,13 @@ export default function SettingsPage() {
   const configs = useQuery({ queryKey: ["provider-configs"], queryFn: api.providerConfigs });
   const cli = useQuery({ queryKey: ["cli-status"], queryFn: api.cliStatus });
   const ai = useQuery({ queryKey: ["ai-providers"], queryFn: api.aiProviders });
+  const defaultModels = useQuery({
+    queryKey: ["ai-models", defaultProvider],
+    queryFn: () => api.aiModels(defaultProvider),
+    enabled: Boolean(defaultProvider) && !defaultProvider.startsWith("config:"),
+    staleTime: 300_000,
+    retry: 1,
+  });
 
   useEffect(() => {
     const saved = ai.data?.defaults;
@@ -148,13 +155,17 @@ export default function SettingsPage() {
               onChange={(event) => setDefaultModel(event.target.value)}
             />
             <datalist id="default-model-options">
-              {(ai.data?.options ?? []).find((option) => option.id === defaultProvider)
-                ?.default_model
-                ? [
+              {[
+                ...new Set(
+                  [
                     ai.data?.options.find((option) => option.id === defaultProvider)
-                      ?.default_model ?? "",
-                  ]
-                : []}
+                      ?.default_model,
+                    ...(defaultModels.data?.models ?? []),
+                  ].filter((id): id is string => Boolean(id)),
+                ),
+              ].map((id) => (
+                <option key={id} value={id} />
+              ))}
             </datalist>
             <Button
               disabled={!defaultProvider || saveDefaults.isPending}

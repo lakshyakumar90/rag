@@ -64,11 +64,17 @@ def native_command(command: list[str]) -> list[str]:
     return [str(executable), *command[1:]]
 
 
-async def run_windows(command: list[str], timeout: float, cwd: str | None = None):
+async def run_windows(
+    command: list[str],
+    timeout: float,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+):
     return await asyncio.to_thread(
         subprocess.run,
         native_command(command),
         cwd=cwd,
+        env=env,
         timeout=timeout,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -120,6 +126,10 @@ class CLIProvider(ABC):
     def config_files(self) -> dict[str, str]:
         """Extra files to write into the clean working directory."""
 
+    def env_vars(self) -> dict[str, str]:
+        """Extra environment variables for the subprocess."""
+        return {}
+
     @abstractmethod
     def parse_event(self, event: dict[str, Any]) -> list[LLMEvent]:
         """Translate one structured JSONL event into normalized events."""
@@ -143,10 +153,13 @@ class CLIProvider(ABC):
                     (Path(workdir) / name).write_text(content, encoding="utf-8")
                 opts.setdefault("model", self.model)
                 command = self.argv(build_prompt(messages), opts)
+                extra_env = self.env_vars()
+                proc_env = {**os.environ, **extra_env} if extra_env else None
                 try:
                     process = await asyncio.create_subprocess_exec(
                         *command,
                         cwd=workdir,
+                        env=proc_env,
                         stdin=asyncio.subprocess.DEVNULL,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
@@ -157,7 +170,10 @@ class CLIProvider(ABC):
                         return
                     try:
                         result = await run_windows(
-                            command, self._settings.cli_timeout_seconds, workdir
+                            command,
+                            self._settings.cli_timeout_seconds,
+                            workdir,
+                            env=proc_env,
                         )
                     except subprocess.TimeoutExpired:
                         yield Error(message=f"{self.name} timed out", code="timeout")

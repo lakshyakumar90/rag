@@ -121,8 +121,8 @@ def test_sandbox_and_tool_flags(monkeypatch) -> None:
 
     opencode = OpenCodeCLIProvider()
     assert "--auto" not in " ".join(opencode.argv("x", {}))
-    config = json.loads(opencode.config_files()["opencode.json"])
-    assert config["permissions"] == [{"action": "*", "resource": "*", "effect": "deny"}]
+    assert opencode.config_files() == {}
+    assert json.loads(opencode.env_vars()["OPENCODE_PERMISSION"]) == {"*": "deny"}
 
     claude = " ".join(ClaudeCLIProvider().argv("x", {}))
     assert "-p --output-format stream-json" in claude

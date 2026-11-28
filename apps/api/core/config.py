@@ -158,7 +158,8 @@ class Settings(BaseSettings):
         default="gpt-6-luna", validation_alias="CLI_CODEX_MODEL"
     )
     cli_opencode_model: str | None = Field(
-        default=None, validation_alias="CLI_OPENCODE_MODEL"
+        default="opencode/nemotron-3.5-lightning-free",
+        validation_alias="CLI_OPENCODE_MODEL",
     )
     cli_timeout_seconds: float = Field(
         default=120.0, validation_alias="CLI_TIMEOUT_SECONDS"

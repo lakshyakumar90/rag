@@ -12,11 +12,9 @@ from providers.llm.types import (
     Usage,
 )
 
-# V2 permissions: deny every action. Text output is not a tool action.
-_DENY_ALL = {
-    "$schema": "https://opencode.ai/config.json",
-    "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
-}
+# Deny every tool action via OPENCODE_PERMISSION env var so we do not clobber
+# the user's global OpenCode provider/auth config with a local opencode.json.
+_DENY_ALL_PERMISSION = {"*": "deny"}
 
 
 class OpenCodeCLIProvider(CLIProvider):
@@ -39,7 +37,10 @@ class OpenCodeCLIProvider(CLIProvider):
         ]
 
     def config_files(self) -> dict[str, str]:
-        return {"opencode.json": json.dumps(_DENY_ALL)}
+        return {}
+
+    def env_vars(self) -> dict[str, str]:
+        return {"OPENCODE_PERMISSION": json.dumps(_DENY_ALL_PERMISSION)}
 
     def parse_event(self, event: dict[str, Any]) -> list[LLMEvent]:
         kind = event.get("type")
