@@ -1,11 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  ChevronDown,
+  ChevronRight,
   FileText,
   MessageSquarePlus,
   RotateCw,
+  Sparkles,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
@@ -19,6 +23,54 @@ import {
   type SourceRef,
   type ToolActivity,
 } from "./chat-types";
+
+function ThinkingPanel({
+  streaming,
+  hasContent,
+  steps,
+}: {
+  streaming?: boolean;
+  hasContent: boolean;
+  steps: string[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const currentStep = steps.at(-1) ?? "Thinking…";
+
+  if (!streaming && steps.length === 0) return null;
+
+  return (
+    <div className="mb-2">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="inline-flex items-center gap-1.5 rounded-md py-0.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {streaming && !hasContent ? (
+          <Sparkles size={13} className="shrink-0 animate-pulse text-muted-foreground" />
+        ) : null}
+        <span className={streaming && !hasContent ? "animate-pulse" : ""}>
+          {streaming && !hasContent ? currentStep : `Thought process (${steps.length})`}
+        </span>
+        {steps.length > 0 ? (
+          expanded ? (
+            <ChevronDown size={13} className="shrink-0 opacity-70" />
+          ) : (
+            <ChevronRight size={13} className="shrink-0 opacity-70" />
+          )
+        ) : null}
+      </button>
+      {expanded && steps.length > 0 ? (
+        <ul className="mt-1.5 space-y-1 border-l border-border pl-3 text-[12px] text-muted-foreground">
+          {steps.map((step, idx) => (
+            <li key={`${idx}-${step}`} className="leading-relaxed">
+              {step}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 export function ChatMessageItem({
   message,
@@ -53,6 +105,15 @@ export function ChatMessageItem({
   onOpenComment: (messageId: string) => void;
   onPromoteEval: (messageId: string) => void;
 }) {
+  const isUnrelated =
+    message.answerable === false ||
+    message.content.trim().toLowerCase() === "i don't know";
+  const showSources =
+    !message.streaming && !isUnrelated && message.citations.length > 0;
+  const hasConfidence =
+    Boolean(message.confidenceLevel) ||
+    (message.confidenceScore !== null && message.confidenceScore !== undefined);
+
   return (
     <article
       className={`min-w-0 text-[14px] leading-7 sm:text-[15px] ${
@@ -61,11 +122,21 @@ export function ChatMessageItem({
           : "w-full self-start"
       }`}
     >
-      <div className="break-words [&_a]:text-accent [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc [&_p+p]:mt-3 [&_table]:block [&_table]:overflow-x-auto [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-[8px] [&_pre]:border [&_pre]:border-border [&_pre]:bg-muted [&_pre]:p-3">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-          {message.content || (message.streaming ? "…" : "")}
-        </ReactMarkdown>
-      </div>
+      {message.role === "assistant" ? (
+        <ThinkingPanel
+          streaming={message.streaming}
+          hasContent={Boolean(message.content)}
+          steps={message.thinkingSteps ?? []}
+        />
+      ) : null}
+
+      {message.content ? (
+        <div className="break-words [&_a]:text-accent [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc [&_p+p]:mt-3 [&_table]:block [&_table]:overflow-x-auto [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[12px] [&_pre]:overflow-x-auto [&_pre]:rounded-[8px] [&_pre]:border [&_pre]:border-border [&_pre]:bg-muted [&_pre]:p-3">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {message.content}
+          </ReactMarkdown>
+        </div>
+      ) : null}
 
       {message.role === "assistant" && (message.provider || message.model) ? (
         <p className="mt-1.5 text-[11px] leading-normal text-muted-foreground">
@@ -95,7 +166,7 @@ export function ChatMessageItem({
         </div>
       ) : null}
 
-      {message.agentCitations?.length ? (
+      {!message.streaming && !isUnrelated && message.agentCitations?.length ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
           {message.agentCitations.map((citation) =>
             citation.source_type === "web" && citation.url ? (
@@ -146,7 +217,7 @@ export function ChatMessageItem({
         </div>
       ) : null}
 
-      {message.citations.length > 0 && (
+      {showSources ? (
         <div className="mt-4 flex flex-wrap gap-2" aria-label="Sources">
           {message.citations.map((citation) => (
             <Button
@@ -171,7 +242,7 @@ export function ChatMessageItem({
             </Button>
           ))}
         </div>
-      )}
+      ) : null}
 
       {message.role === "assistant" &&
       !message.streaming &&
@@ -194,13 +265,13 @@ export function ChatMessageItem({
               />
             </Button>
           )}
-          {(message.citations.length > 0 || message.retrievalDiagnostics) && (
+          {hasConfidence ? (
             <ConfidenceBadge
               level={message.confidenceLevel}
               score={message.confidenceScore}
               breakdown={message.confidenceBreakdown}
             />
-          )}
+          ) : null}
           {message.retrievalDiagnostics ? (
             <Button
               type="button"

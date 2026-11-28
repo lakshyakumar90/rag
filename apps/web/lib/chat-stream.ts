@@ -6,6 +6,7 @@ import type { components } from "./api/schema";
 type SourceRef = components["schemas"]["SourceRef"];
 
 export type ChatEvent =
+  | { type: "thinking"; step: string }
   | { type: "sources"; sources: SourceRef[] }
   | { type: "token"; text: string }
   | {

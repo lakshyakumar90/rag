@@ -491,6 +491,7 @@ class ChatService:
             else:
                 effective_query = query
 
+            yield {"type": "thinking", "step": "Searching workspace documents…"}
             if exec_svc is not None and run is not None:
                 async with exec_svc.span(run_id=run.id, operation="retrieve"):
                     search = await self._retrieval.search(
@@ -510,6 +511,22 @@ class ChatService:
                 chat_ctx.source_ref(item, number)
                 for number, item in enumerate(search.items, start=1)
             ]
+            if sources:
+                seen_files: list[str] = []
+                for src in sources:
+                    label = (
+                        f"{src.filename} (p. {src.page_number})"
+                        if src.page_number
+                        else src.filename
+                    )
+                    if label not in seen_files:
+                        seen_files.append(label)
+                    if len(seen_files) >= 3:
+                        break
+                yield {
+                    "type": "thinking",
+                    "step": f"Reading {', '.join(seen_files)}…",
+                }
             sources_event: dict = {
                 "type": "sources",
                 "sources": [s.model_dump() for s in sources],
@@ -580,6 +597,10 @@ class ChatService:
                 run_diag.update({"answerable": False, "source_count": len(sources)})
                 return
 
+            yield {
+                "type": "thinking",
+                "step": "Checking workspace & project memory…",
+            }
             if exec_svc is not None and run is not None:
                 async with exec_svc.span(run_id=run.id, operation="memory.retrieve"):
                     memory_block, used_memory_ids = await chat_ctx.load_memory_block(
@@ -620,6 +641,7 @@ class ChatService:
             ):
                 new_title = await conversations.generate_title(query, provider)
 
+            yield {"type": "thinking", "step": "Forming your answer…"}
             started = time.monotonic()
             stopped = False
             gen_span = (

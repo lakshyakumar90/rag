@@ -133,14 +133,16 @@ async def test_stream_events_and_persistence(
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
         events = _parse_sse(response.text)
-        assert [event["type"] for event in events] == [
+        assert any(event["type"] == "thinking" for event in events)
+        assert [event["type"] for event in events if event["type"] != "thinking"] == [
             "sources",
             "token",
             "token",
             "confidence",
             "done",
         ]
-        assert events[0]["sources"][0]["filename"] == "a.txt"
+        sources_event = next(e for e in events if e["type"] == "sources")
+        assert sources_event["sources"][0]["filename"] == "a.txt"
         assert (
             "".join(e["text"] for e in events if e["type"] == "token")
             == "Grounded [1]."

@@ -22,6 +22,8 @@ export type DisplayMessage = {
   provider?: string | null;
   model?: string | null;
   streaming?: boolean;
+  thinkingSteps?: string[];
+  answerable?: boolean | null;
   confidenceScore?: number | null;
   confidenceLevel?: string | null;
   confidenceBreakdown?: ConfidenceBreakdown | null;

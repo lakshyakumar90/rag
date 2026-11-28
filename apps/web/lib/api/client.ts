@@ -17,7 +17,12 @@ export type Member = S["MemberResponse"];
 export type Invitation = S["InvitationResponse"];
 export type InvitationCreated = S["InvitationCreatedResponse"];
 export type Conversation = S["ConversationResponse"];
-export type Message = S["MessageResponse"];
+export type Message = S["MessageResponse"] & {
+  confidence_score?: number | null;
+  confidence_level?: string | null;
+  confidence_breakdown?: Record<string, unknown> | null;
+  retrieval_diagnostics?: Record<string, unknown> | null;
+};
 export type ChatResponse = S["ChatResponse"];
 export type SearchResponse = S["SearchResponse"];
 export type ProviderConfig = S["ProviderConfigResponse"];

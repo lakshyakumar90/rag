@@ -36,6 +36,11 @@ import { projectsApi } from "../../../../lib/api/projects";
 import { ApiError } from "../../../../lib/auth-client";
 import type { ChatEvent } from "../../../../lib/chat-stream";
 import { streamChat } from "../../../../lib/chat-stream";
+import {
+  getChatSession,
+  subscribeChatSession,
+  updateChatSession,
+} from "../../../../lib/chat-session-store";
 import { streamAgent, type AgentCitation, type AgentEvent } from "../../../../lib/agent-stream";
 
 function lastAssistantIndex(messages: DisplayMessage[]): number {
@@ -49,12 +54,17 @@ export default function ChatPage() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const abortRef = useRef<AbortController | null>(null);
+  const initialSession = getChatSession(workspaceId);
+  const abortRef = useRef<AbortController | null>(initialSession.abortController);
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(
+    () => initialSession.conversationId,
+  );
+  const [messages, setMessages] = useState<DisplayMessage[]>(
+    () => initialSession.messages,
+  );
   const [input, setInput] = useState("");
   const [provider, setProvider] = useState("");
   const [model, setModel] = useState("");
@@ -73,8 +83,9 @@ export default function ChatPage() {
     queryFn: () => projectsApi.overview(workspaceId, projectId),
     enabled: Boolean(projectId),
   });
-  const [streaming, setStreaming] = useState(false);
+  const [streaming, setStreaming] = useState(() => initialSession.streaming);
   const [regenerating, setRegenerating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const busy = streaming || regenerating;
   const [agentMode, setAgentMode] = useState(false);
   const [toolActivity, setToolActivity] = useState<Record<string, ToolActivity[]>>({});
@@ -124,13 +135,33 @@ export default function ChatPage() {
     setSelectionReady(true);
   }, [ai.data?.defaults, conversationId, selectionReady]);
 
+  // Subscribe to background chat session updates when navigating back mid-stream.
   useEffect(() => {
-    const firstId = conversations?.[0]?.id;
-    if (!conversationId && firstId) void loadConversation(firstId);
+    const sync = () => {
+      const snap = getChatSession(workspaceId);
+      setConversationId(snap.conversationId);
+      setMessages(snap.messages);
+      setStreaming(snap.streaming);
+      abortRef.current = snap.abortController;
+    };
+    sync();
+    return subscribeChatSession(workspaceId, (snap) => {
+      setConversationId(snap.conversationId);
+      setMessages(snap.messages);
+      setStreaming(snap.streaming);
+      abortRef.current = snap.abortController;
+    });
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const snap = getChatSession(workspaceId);
+    if (snap.streaming || snap.messages.length > 0) return;
+    const targetId = snap.conversationId ?? conversations?.[0]?.id;
+    if (targetId) void loadConversation(targetId);
     // Prefill from a workspace-search result (Ctrl+K).
     const query = searchParams.get("q");
     if (query) setInput(query);
-  }, [conversations, conversationId, searchParams]);
+  }, [workspaceId, conversations, searchParams]);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -184,8 +215,11 @@ export default function ChatPage() {
   const createConversation = useMutation({
     mutationFn: () => api.createConversation(workspaceId),
     onSuccess: (conversation) => {
-      setConversationId(conversation.id);
-      setMessages([]);
+      updateChatSession(workspaceId, (prev) => ({
+        ...prev,
+        conversationId: conversation.id,
+        messages: [],
+      }));
       setHistoryOpen(false);
       refreshConversations();
     },
@@ -193,12 +227,17 @@ export default function ChatPage() {
 
   const removeConversation = useMutation({
     mutationFn: (id: string) => api.deleteConversation(workspaceId, id),
-    onSuccess: () => {
-      setConversationId(null);
-      setMessages([]);
+    onSuccess: (_res, deletedId) => {
+      setDeleteTarget(null);
+      updateChatSession(workspaceId, (prev) =>
+        prev.conversationId === deletedId
+          ? { ...prev, conversationId: null, messages: [] }
+          : prev,
+      );
       refreshConversations();
       toast.success("Conversation deleted");
     },
+    onError: () => toast.error("Could not delete conversation"),
   });
 
   const feedback = useMutation({
@@ -226,23 +265,33 @@ export default function ChatPage() {
   });
 
   async function loadConversation(id: string) {
-    setConversationId(id);
+    updateChatSession(workspaceId, (prev) => ({
+      ...prev,
+      conversationId: id,
+    }));
     setHistoryOpen(false);
     try {
       const [history, conversation] = await Promise.all([
         api.messages(workspaceId, id),
         api.conversations(workspaceId).then((items) => items.find((item) => item.id === id)),
       ]);
-      setMessages(
-        history.map((message) => ({
+      updateChatSession(workspaceId, (prev) => ({
+        ...prev,
+        conversationId: id,
+        messages: history.map((message) => ({
           id: message.id,
           role: message.role as "user" | "assistant",
           content: message.content,
           citations: (message.citations ?? []) as SourceRef[],
           provider: message.provider,
           model: message.model,
+          answerable: message.content.trim().toLowerCase() !== "i don't know",
+          confidenceScore: message.confidence_score ?? null,
+          confidenceLevel: message.confidence_level ?? null,
+          confidenceBreakdown: (message.confidence_breakdown ?? null) as ConfidenceBreakdown | null,
+          retrievalDiagnostics: (message.retrieval_diagnostics ?? null) as RetrievalDiagnostics | null,
         })),
-      );
+      }));
       if (conversation?.provider) {
         setProvider(conversation.provider);
         setModel(conversation.model ?? "");
@@ -276,23 +325,43 @@ export default function ChatPage() {
     if (!query || busy || abortRef.current) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setStreaming(true);
+    updateChatSession(workspaceId, (prev) => ({
+      ...prev,
+      streaming: true,
+      abortController: controller,
+    }));
     atBottomRef.current = true;
     let conversation = conversationId;
     try {
       if (!conversation) {
-        const created = await api.createConversation(workspaceId, undefined, provider || undefined, model.trim() || undefined);
+        const created = await api.createConversation(
+          workspaceId,
+          query.slice(0, 60),
+          provider || undefined,
+          model.trim() || undefined,
+        );
         conversation = created.id;
-        setConversationId(conversation);
+        updateChatSession(workspaceId, (prev) => ({
+          ...prev,
+          conversationId: conversation,
+        }));
         refreshConversations();
       }
       if (controller.signal.aborted) {
-        setStreaming(false);
+        updateChatSession(workspaceId, (prev) => ({
+          ...prev,
+          streaming: false,
+          abortController: null,
+        }));
         abortRef.current = null;
         return;
       }
     } catch {
-      setStreaming(false);
+      updateChatSession(workspaceId, (prev) => ({
+        ...prev,
+        streaming: false,
+        abortController: null,
+      }));
       abortRef.current = null;
       toast.error("Could not start a conversation");
       return;
@@ -301,7 +370,16 @@ export default function ChatPage() {
 
     const userId = `user-${Date.now()}`;
     const assistantId = `assistant-${Date.now()}`;
-    setMessages((current) => [
+    const setSessionMessages = (
+      updater: (current: DisplayMessage[]) => DisplayMessage[],
+    ) => {
+      updateChatSession(workspaceId, (prev) => ({
+        ...prev,
+        messages: updater(prev.messages),
+      }));
+    };
+
+    setSessionMessages((current) => [
       ...current,
       { id: userId, role: "user", content: query, citations: [] },
       {
@@ -312,18 +390,30 @@ export default function ChatPage() {
         provider,
         model,
         streaming: true,
+        thinkingSteps: [],
       },
     ]);
 
     const onEvent = (event: ChatEvent) => {
-      if (event.type === "sources") {
-        setMessages((current) =>
+      if (event.type === "thinking") {
+        setSessionMessages((current) =>
+          current.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  thinkingSteps: [...(message.thinkingSteps ?? []), event.step],
+                }
+              : message,
+          ),
+        );
+      } else if (event.type === "sources") {
+        setSessionMessages((current) =>
           current.map((message) =>
             message.id === assistantId ? { ...message, citations: event.sources } : message,
           ),
         );
       } else if (event.type === "token") {
-        setMessages((current) =>
+        setSessionMessages((current) =>
           current.map((message) =>
             message.id === assistantId
               ? { ...message, content: message.content + event.text }
@@ -331,24 +421,29 @@ export default function ChatPage() {
           ),
         );
       } else if (event.type === "confidence") {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      confidenceScore: event.confidence_score,
-                      confidenceLevel: event.confidence_level,
-                      confidenceBreakdown: (event.confidence_breakdown ?? null) as ConfidenceBreakdown | null,
-                      retrievalDiagnostics: (event.retrieval_diagnostics ?? null) as RetrievalDiagnostics | null,
-                    }
-                  : m,
-              ),
-            );
-          } else if (event.type === "done") {
-        setMessages((current) =>
+        setSessionMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  confidenceScore: event.confidence_score,
+                  confidenceLevel: event.confidence_level,
+                  confidenceBreakdown: (event.confidence_breakdown ?? null) as ConfidenceBreakdown | null,
+                  retrievalDiagnostics: (event.retrieval_diagnostics ?? null) as RetrievalDiagnostics | null,
+                }
+              : m,
+          ),
+        );
+      } else if (event.type === "done") {
+        setSessionMessages((current) =>
           current.map((message) =>
             message.id === assistantId
-              ? { ...message, provider: event.provider, model: event.model }
+              ? {
+                  ...message,
+                  provider: event.provider,
+                  model: event.model,
+                  answerable: event.answerable,
+                }
               : message,
           ),
         );
@@ -374,7 +469,7 @@ export default function ChatPage() {
               return { ...current, [assistantId]: next.sort((a, b) => a.step - b.step) };
             });
           } else if (event.type === "done") {
-            setMessages((current) =>
+            setSessionMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
                   ? {
@@ -424,7 +519,7 @@ export default function ChatPage() {
           answer.content === completed.answer &&
           saved?.at(-2)?.content === query
         ) {
-          setMessages((current) => current.map((message) =>
+          setSessionMessages((current) => current.map((message) =>
             message.id === assistantId
               ? {
                   ...message,
@@ -433,6 +528,17 @@ export default function ChatPage() {
                   citations: completed.citations,
                   provider: answer.provider,
                   model: answer.model,
+                  answerable: completed.answerable,
+                  confidenceScore: answer.confidence_score ?? message.confidenceScore ?? null,
+                  confidenceLevel: answer.confidence_level ?? message.confidenceLevel ?? null,
+                  confidenceBreakdown:
+                    (answer.confidence_breakdown as ConfidenceBreakdown | null | undefined) ??
+                    message.confidenceBreakdown ??
+                    null,
+                  retrievalDiagnostics:
+                    (answer.retrieval_diagnostics as RetrievalDiagnostics | null | undefined) ??
+                    message.retrievalDiagnostics ??
+                    null,
                   streaming: false,
                 }
               : message,
@@ -444,13 +550,15 @@ export default function ChatPage() {
         toast.error(error instanceof Error ? error.message : "Streaming failed");
       }
     } finally {
-      setStreaming(false);
       abortRef.current = null;
-      setMessages((current) =>
-        current.map((message) =>
+      updateChatSession(workspaceId, (prev) => ({
+        ...prev,
+        streaming: false,
+        abortController: null,
+        messages: prev.messages.map((message) =>
           message.id === assistantId ? { ...message, streaming: false } : message,
         ),
-      );
+      }));
       refreshConversations();
     }
   }
@@ -527,7 +635,7 @@ export default function ChatPage() {
             </button>
             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
               aria-label="Delete conversation" title="Delete conversation" disabled={busy || removeConversation.isPending}
-              onClick={() => removeConversation.mutate(conversation.id)}>
+              onClick={() => setDeleteTarget(conversation)}>
               <Trash2 size={14} />
             </Button>
           </div>
@@ -797,6 +905,48 @@ export default function ChatPage() {
           }
         }}
       />
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="p-5">
+          <DialogTitle className="text-[14px] font-semibold">
+            Delete conversation?
+          </DialogTitle>
+          <DialogDescription className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
+            This will permanently delete{" "}
+            <span className="font-medium text-foreground">
+              {deleteTarget?.title || "this conversation"}
+            </span>{" "}
+            and its messages. This action cannot be undone.
+          </DialogDescription>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-destructive
+              disabled={removeConversation.isPending}
+              onClick={() => {
+                if (deleteTarget) removeConversation.mutate(deleteTarget.id);
+              }}
+            >
+              {removeConversation.isPending ? "Deleting…" : "Delete"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
