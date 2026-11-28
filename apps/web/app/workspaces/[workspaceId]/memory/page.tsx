@@ -17,7 +17,7 @@ import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { Card } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
-import { CardGridSkeleton } from "../../../../components/ui/skeleton";
+import { CardGridSkeleton, RowSkeleton } from "../../../../components/ui/skeleton";
 import { api, type MemoryItem, type MemoryTier } from "../../../../lib/api/client";
 import { authFetch } from "../../../../lib/auth-client";
 
@@ -236,14 +236,18 @@ export default function MemoryPage() {
           </Button>
         </form>
 
-        {memoriesQuery.isLoading ? <CardGridSkeleton cards={3} rows={3} /> : null}
-        <div className="space-y-2.5">
-          {items.length === 0 ? (
+        <div className="min-h-[220px]">
+          {memoriesQuery.isLoading || memoriesQuery.isFetching ? (
+            <div className="space-y-2.5">
+              <RowSkeleton lines={3} />
+            </div>
+          ) : items.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
               No {activeTier} memories recorded yet.
             </p>
           ) : (
-            items.map((item) => (
+            <div className="space-y-2.5">
+            {items.map((item) => (
               <div
                 key={item.id}
                 className={`flex items-start justify-between gap-3 rounded-xl border border-border bg-surface/50 p-4 text-sm transition-colors hover:border-accent/35 ${
@@ -349,7 +353,8 @@ export default function MemoryPage() {
                   </Button>
                 </div>
               </div>
-            ))
+            ))}
+            </div>
           )}
         </div>
       </Card>

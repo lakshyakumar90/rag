@@ -3,7 +3,8 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi.responses import Response
 
 from api.v1.dependencies import (
     MemberContext,
@@ -40,10 +41,13 @@ async def upload_document(
     context: UploaderContext,
     service: Annotated[DocumentService, Depends(get_document_service)],
     limiter: Annotated[UserRateLimiter, Depends(get_upload_rate_limiter)],
+    project_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> DocumentResponse:
     await limiter.check(context.user.id)
     data = await read_upload(file, get_settings().max_upload_size_bytes)
-    return await service.upload(context, file.filename or "file", data)
+    return await service.upload(
+        context, file.filename or "file", data, project_id=project_id
+    )
 
 
 @router.post(
@@ -113,6 +117,26 @@ async def document_download_url(
     service: Annotated[DocumentService, Depends(get_document_service)],
 ) -> DownloadUrlResponse:
     return await service.download_url(context, document_id)
+
+
+@router.get(
+    "/{workspace_id}/documents/{document_id}/file",
+    summary="Stream or download the stored document file",
+)
+async def document_file(
+    document_id: uuid.UUID,
+    context: MemberContext,
+    service: Annotated[DocumentService, Depends(get_document_service)],
+    download: bool = False,
+) -> Response:
+    doc, data = await service.download_bytes(context, document_id)
+    disposition = "attachment" if download else "inline"
+    safe_filename = doc.filename.replace('"', "_")
+    return Response(
+        content=data,
+        media_type=doc.mime_type or "application/octet-stream",
+        headers={"Content-Disposition": f'{disposition}; filename="{safe_filename}"'},
+    )
 
 
 @router.get(

@@ -5,6 +5,13 @@ import { CheckCircle2 } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import type { ProjectDecision, ProjectTask } from "../../lib/api/projects";
 
 export function ProjectTasksCard({
@@ -39,20 +46,26 @@ export function ProjectTasksCard({
                 · v{task.version}
               </p>
             </div>
-            <select
-              aria-label={`State for ${task.title}`}
-              className="h-7 rounded border border-border bg-background px-2 text-[11px]"
+            <Select
               value={task.state}
-              onChange={(e) =>
-                onUpdateState(task.id, task.version, e.target.value as ProjectTask["state"])
+              onValueChange={(value) =>
+                onUpdateState(task.id, task.version, value as ProjectTask["state"])
               }
             >
-              <option value="open">open</option>
-              <option value="in_progress">in_progress</option>
-              <option value="blocked">blocked</option>
-              <option value="done">done</option>
-              <option value="cancelled">cancelled</option>
-            </select>
+              <SelectTrigger
+                aria-label={`State for ${task.title}`}
+                className="h-7 w-32 text-[11px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="open">open</SelectItem>
+                <SelectItem value="in_progress">in_progress</SelectItem>
+                <SelectItem value="blocked">blocked</SelectItem>
+                <SelectItem value="done">done</SelectItem>
+                <SelectItem value="cancelled">cancelled</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         ))}
         {!tasks.length ? (
@@ -104,9 +117,14 @@ export function ProjectDecisionsCard({
 
   return (
     <section className="rounded-xl border border-border bg-card p-4">
-      <h3 className="mb-3 text-[13px] font-semibold">
-        Decisions, Constraints &amp; Open Questions
-      </h3>
+      <div className="mb-3">
+        <h3 className="text-[13px] font-semibold">
+          Decisions, Constraints &amp; Open Questions
+        </h3>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          Approved decisions and constraints are injected into this project&apos;s chat prompt so answers stay aligned with your agreed rules.
+        </p>
+      </div>
       <div className="grid gap-2 md:grid-cols-2">
         {decisions.map((item) => (
           <div
@@ -137,7 +155,7 @@ export function ProjectDecisionsCard({
         ))}
       </div>
       <form
-        className="mt-3 flex flex-wrap gap-2"
+        className="mt-3 flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (decisionTitle.trim() && decisionContent.trim()) {
@@ -151,20 +169,21 @@ export function ProjectDecisionsCard({
           }
         }}
       >
-        <select
-          aria-label="Entry kind"
-          className="h-9 rounded-md border border-border bg-background px-2 text-[12px]"
+        <Select
           value={decisionKind}
-          onChange={(e) =>
-            setDecisionKind(
-              e.target.value as "decision" | "constraint" | "open_question",
-            )
+          onValueChange={(value) =>
+            setDecisionKind(value as "decision" | "constraint" | "open_question")
           }
         >
-          <option value="decision">decision</option>
-          <option value="constraint">constraint</option>
-          <option value="open_question">open_question</option>
-        </select>
+          <SelectTrigger aria-label="Entry kind" className="h-9 w-40 text-[12px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="decision">decision</SelectItem>
+            <SelectItem value="constraint">constraint</SelectItem>
+            <SelectItem value="open_question">open_question</SelectItem>
+          </SelectContent>
+        </Select>
         <Input
           placeholder="Title"
           value={decisionTitle}

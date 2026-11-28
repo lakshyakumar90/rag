@@ -62,8 +62,16 @@ class DocumentService:
         context: WorkspaceContext,
         filename: str,
         data: bytes,
+        *,
+        project_id: uuid.UUID | None = None,
     ) -> DocumentResponse:
         workspace_id = context.workspace.id
+        if project_id is not None:
+            from services.projects import ProjectService
+
+            await ProjectService(self._session).require_access(
+                context, project_id, require_edit=True
+            )
         safe_name = sanitize_filename(filename)
         extension = os.path.splitext(safe_name)[1].lower()
 
@@ -93,6 +101,7 @@ class DocumentService:
         storage_key = f"{workspace_id}/{uuid.uuid4()}"
         document = Document(
             workspace_id=workspace_id,
+            project_id=project_id,
             uploaded_by=context.user.id,
             filename=safe_name,
             mime_type=detected.mime_type,
@@ -178,6 +187,7 @@ class DocumentService:
             }
         document = Document(
             workspace_id=workspace_id,
+            project_id=project_id,
             uploaded_by=context.user.id,
             filename=f"{title}.md",
             mime_type="text/markdown",
@@ -352,6 +362,18 @@ class DocumentService:
         except StorageError as exc:
             raise StorageUnavailableError() from exc
         return DownloadUrlResponse(url=url, expires_in=ttl)
+
+    async def download_bytes(
+        self, context: WorkspaceContext, document_id: uuid.UUID
+    ) -> tuple[DocumentResponse, bytes]:
+        doc = await self.get(context, document_id)
+        try:
+            data = await self._storage.download(
+                str(context.workspace.id), doc.storage_key
+            )
+        except StorageError as exc:
+            raise StorageUnavailableError() from exc
+        return doc, data
 
 
 class ByteStream(Protocol):

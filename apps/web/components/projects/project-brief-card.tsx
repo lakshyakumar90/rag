@@ -62,10 +62,11 @@ export function ProjectBriefCard({
           value={briefText}
           onChange={(e) => setBriefText(e.target.value)}
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             variant="outline"
+            className="min-w-[132px] flex-1 sm:flex-none"
             disabled={!briefText.trim()}
             onClick={() => {
               onSaveBrief(briefText.trim(), false);
@@ -76,6 +77,7 @@ export function ProjectBriefCard({
           </Button>
           <Button
             size="sm"
+            className="min-w-[132px] flex-1 sm:flex-none"
             disabled={!briefText.trim()}
             onClick={() => {
               onSaveBrief(briefText.trim(), true);

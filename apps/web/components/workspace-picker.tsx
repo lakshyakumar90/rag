@@ -2,6 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
 import { api } from "../lib/api/client";
 
 export function WorkspacePicker({ workspaceId }: { workspaceId: string }) {
@@ -12,17 +19,20 @@ export function WorkspacePicker({ workspaceId }: { workspaceId: string }) {
   });
 
   return (
-    <select
-      aria-label="Workspace"
-      className="rounded-md border border-border bg-card px-3 py-2 text-sm"
+    <Select
       value={workspaceId}
-      onChange={(event) => router.push(`/workspaces/${event.target.value}/documents`)}
+      onValueChange={(nextId) => router.push(`/workspaces/${nextId}/documents`)}
     >
-      {workspaces?.map((workspace) => (
-        <option key={workspace.id} value={workspace.id}>
-          {workspace.name}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger aria-label="Workspace" className="w-52">
+        <SelectValue placeholder="Select workspace" />
+      </SelectTrigger>
+      <SelectContent>
+        {workspaces?.map((workspace) => (
+          <SelectItem key={workspace.id} value={workspace.id}>
+            {workspace.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

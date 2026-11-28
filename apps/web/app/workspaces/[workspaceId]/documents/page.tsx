@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CloudUpload, FileText, Link2, RotateCw, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowRight, CloudUpload, Download, ExternalLink, FileText, Link2, RotateCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { Input } from "../../../../components/ui/input";
 import { RowSkeleton } from "../../../../components/ui/skeleton";
@@ -30,8 +31,9 @@ import {
   DialogTitle,
 } from "../../../../components/ui/dialog";
 import { api, type Document } from "../../../../lib/api/client";
+import { projectsApi, type Project } from "../../../../lib/api/projects";
 import { formatBytes, progressInfo } from "../../../../lib/progress";
-import { uploadWithProgress } from "../../../../lib/auth-client";
+import { authFetch, uploadWithProgress } from "../../../../lib/auth-client";
 
 // Status is text, not color. The blue signal stays for active/focus/primary actions.
 const STATUS: Record<string, string> = {
@@ -50,6 +52,7 @@ export default function DocumentsPage() {
   const nextUploadId = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [filter, setFilter] = useState("all");
+  const [uploadProjectId, setUploadProjectId] = useState<string>("");
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [grantTarget, setGrantTarget] = useState<Document | null>(null);
   const [sourceType, setSourceType] = useState<"url" | "github">("url");
@@ -57,6 +60,11 @@ export default function DocumentsPage() {
   const [sourceOwner, setSourceOwner] = useState("");
   const [sourceRepo, setSourceRepo] = useState("");
   const [sourceRef, setSourceRef] = useState("");
+
+  const projectsQuery = useQuery({
+    queryKey: ["projects", workspaceId],
+    queryFn: () => projectsApi.list(workspaceId),
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ["documents", workspaceId, filter],
@@ -125,6 +133,7 @@ export default function DocumentsPage() {
             setUploads((current) =>
               current.map((item) => (item.id === entry.id ? { ...item, progress } : item)),
             ),
+          uploadProjectId ? { project_id: uploadProjectId } : undefined,
         );
         toast.success(`${file.name} uploaded`);
         invalidate();
@@ -133,6 +142,33 @@ export default function DocumentsPage() {
       } finally {
         setUploads((current) => current.filter((item) => item.id !== entry.id));
       }
+    }
+  }
+
+  const projectMap = new Map<string, Project>(
+    (projectsQuery.data ?? []).map((p) => [p.id, p]),
+  );
+
+  async function openOrDownload(doc: Document, download: boolean) {
+    try {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/documents/${doc.id}/file?download=${download ? "true" : "false"}`,
+      );
+      if (!res.ok) throw new Error("Failed to load file");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (download) {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = doc.filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      }
+    } catch {
+      toast.error(download ? "Could not download file" : "Could not open file");
     }
   }
 
@@ -165,9 +201,29 @@ export default function DocumentsPage() {
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Drop files here or choose PDF, DOCX, TXT, Markdown, or a Notion ZIP.</p>
           </div>
         </div>
-        <Button variant="outline" size="sm" className="self-start px-3" onClick={() => inputRef.current?.click()}>
-          Choose files
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={uploadProjectId || "__workspace"}
+            onValueChange={(value) =>
+              setUploadProjectId(value === "__workspace" ? "" : value)
+            }
+          >
+            <SelectTrigger aria-label="Upload scope" className="h-8 w-52 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__workspace">Workspace (all projects)</SelectItem>
+              {projectsQuery.data?.map((project) => (
+                <SelectItem key={project.id} value={project.id}>
+                  Project: {project.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="sm" className="self-start px-3" onClick={() => inputRef.current?.click()}>
+            Choose files
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -280,7 +336,14 @@ export default function DocumentsPage() {
             <DocumentRow
               key={document.id}
               document={document}
+              projectName={
+                document.project_id
+                  ? projectMap.get(document.project_id)?.name ?? "Project"
+                  : null
+              }
               retrying={retry.isPending}
+              onOpen={() => void openOrDownload(document, false)}
+              onDownload={() => void openOrDownload(document, true)}
               onRetry={() => retry.mutate(document.id)}
               onDelete={() => remove.mutate(document.id)}
               onPermissions={() => setGrantTarget(document)}
@@ -309,13 +372,19 @@ export default function DocumentsPage() {
 
 function DocumentRow({
   document,
+  projectName,
   retrying,
+  onOpen,
+  onDownload,
   onRetry,
   onDelete,
   onPermissions,
 }: {
   document: Document;
+  projectName: string | null;
   retrying: boolean;
+  onOpen: () => void;
+  onDownload: () => void;
   onRetry: () => void;
   onDelete: () => void;
   onPermissions: () => void;
@@ -330,7 +399,16 @@ function DocumentRow({
       <div className="flex items-start gap-3">
         <IconTile icon={FileText} tone={document.status === "ready" ? "green" : "slate"} size="lg" />
         <div className="min-w-0 flex-1 pt-0.5">
-          <p className="text-sm font-medium leading-5 [overflow-wrap:anywhere]">{document.filename}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpen}
+              className="text-left text-sm font-medium leading-5 text-foreground hover:text-accent hover:underline [overflow-wrap:anywhere]"
+            >
+              {document.filename}
+            </button>
+            <Badge tone="neutral">{projectName ? `Project: ${projectName}` : "Workspace"}</Badge>
+          </div>
           <p className="mt-1 text-xs tabular-nums text-muted-foreground">
             {[
               formatBytes(document.size),
@@ -345,6 +423,32 @@ function DocumentRow({
           {active ? info.label : status}
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Open ${document.filename}`}
+                onClick={onOpen}
+              >
+                <ExternalLink size={15} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Open in browser</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Download ${document.filename}`}
+                onClick={onDownload}
+              >
+                <Download size={15} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Download</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

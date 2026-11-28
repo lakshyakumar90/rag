@@ -2,6 +2,12 @@
 
 import { useState } from "react";
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./ui/tooltip";
 
 export type ConfidenceBreakdown = {
   top_retrieval_score?: number | null;
@@ -65,31 +71,33 @@ export function ConfidenceBadge({ level, score, breakdown }: Props) {
 
   const label = norm === "high" ? "High" : norm === "low" ? "Low" : "Medium";
 
-  return (
-    <div
-      className="relative inline-block"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+  const pill = (
+    <button
+      type="button"
+      onClick={() => setOpen((v) => !v)}
+      aria-label={`Answer confidence: ${label}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-tight transition-all ${styles}`}
     >
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label={`Answer confidence: ${label}`}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tracking-tight transition-all ${styles}`}
-      >
-        <Icon size={12} />
-        <span>{label}</span>
-        {typeof score === "number" ? (
-          <span className="font-mono text-[10.5px] opacity-85">
-            {pct(score)}
-          </span>
-        ) : null}
-      </button>
+      <Icon size={12} />
+      <span>{label}</span>
+      {typeof score === "number" ? (
+        <span className="font-mono text-[10.5px] opacity-85">{pct(score)}</span>
+      ) : null}
+    </button>
+  );
 
-      {open && breakdown ? (
-        <div
-          role="tooltip"
-          className="absolute bottom-full left-0 z-40 mb-2 w-64 rounded-2xl border border-border/80 bg-background/95 p-3.5 text-xs shadow-xl backdrop-blur-md"
+  if (!breakdown) return pill;
+
+  return (
+    <TooltipProvider delayDuration={120}>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>{pill}</TooltipTrigger>
+        <TooltipContent
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={16}
+          className="w-64 rounded-2xl border border-border/80 bg-background/95 p-3.5 text-xs text-foreground shadow-xl backdrop-blur-md"
         >
           <div className="flex items-center justify-between">
             <p className="font-semibold text-foreground">Answer Confidence</p>
@@ -118,30 +126,29 @@ export function ConfidenceBadge({ level, score, breakdown }: Props) {
                   {pct(breakdown.citation_coverage)}
                 </span>
               </div>
-              <Meter value={breakdown.citation_coverage} tone="bg-sky-500" />
+              <Meter value={breakdown.citation_coverage} tone={barTone} />
             </div>
 
-            {breakdown.faithfulness !== null &&
-            breakdown.faithfulness !== undefined ? (
+            {typeof breakdown.faithfulness === "number" ? (
               <div>
                 <div className="flex justify-between text-[11px]">
-                  <span>Faithfulness Judge</span>
+                  <span>Faithfulness</span>
                   <span className="font-mono text-foreground">
                     {pct(breakdown.faithfulness)}
                   </span>
                 </div>
-                <Meter value={breakdown.faithfulness} tone="bg-violet-500" />
+                <Meter value={breakdown.faithfulness} tone={barTone} />
               </div>
             ) : null}
 
             {breakdown.abstained ? (
-              <p className="rounded-lg border border-rose-500/20 bg-rose-500/5 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+              <p className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2 py-1 text-[10.5px] text-rose-600 dark:text-rose-300">
                 Abstained: top retrieval score fell below calibrated threshold.
               </p>
             ) : null}
           </div>
-        </div>
-      ) : null}
-    </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }

@@ -11,8 +11,12 @@ type S = components["schemas"];
 export type User = S["UserResponse"];
 export type Workspace = S["WorkspaceResponse"];
 export type WorkspaceCreate = S["WorkspaceCreate"];
-export type Document = S["DocumentResponse"];
-export type DocumentPage = S["DocumentPage"];
+export type Document = S["DocumentResponse"] & {
+  project_id?: string | null;
+};
+export type DocumentPage = Omit<S["DocumentPage"], "items"> & {
+  items: Document[];
+};
 export type Member = S["MemberResponse"];
 export type Invitation = S["InvitationResponse"];
 export type InvitationCreated = S["InvitationCreatedResponse"];

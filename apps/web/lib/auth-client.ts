@@ -160,6 +160,7 @@ export function uploadWithProgress<T>(
   path: string,
   file: File,
   onProgress: (percent: number) => void,
+  extraFields?: Record<string, string>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -189,6 +190,11 @@ export function uploadWithProgress<T>(
     xhr.onerror = () => reject(new Error("Upload failed"));
     const form = new FormData();
     form.append("file", file);
+    if (extraFields) {
+      for (const [key, value] of Object.entries(extraFields)) {
+        if (value) form.append(key, value);
+      }
+    }
     xhr.send(form);
   });
 }

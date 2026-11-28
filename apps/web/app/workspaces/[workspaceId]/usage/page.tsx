@@ -98,11 +98,11 @@ export default function UsagePage() {
         ) : null}
         {analyticsQuery.isLoading ? <RowSkeleton lines={5} /> : null}
         {analyticsQuery.data ? (
-          <div className="grid gap-8 lg:grid-cols-2">
+          <div className="grid items-start gap-8 lg:grid-cols-2">
             <section>
-              <h2 className="mb-2 text-[13px] font-medium">Most asked</h2>
+              <h2 className="mb-3 text-[13px] font-medium">Most asked</h2>
               {analyticsQuery.data.most_asked.length ? (
-                <ul className="border-t border-border">
+                <ul>
                   {analyticsQuery.data.most_asked.map((item) => (
                     <li
                       key={item.question}
@@ -121,12 +121,14 @@ export default function UsagePage() {
             </section>
             <section className="space-y-8">
               <div>
-                <h2 className="mb-2 text-[13px] font-medium">Low-confidence answers</h2>
-                <p className="font-mono text-[22px]">
-                  {analyticsQuery.data.low_confidence_count}
-                </p>
+                <div className="mb-3 flex items-baseline justify-between gap-4">
+                  <h2 className="text-[13px] font-medium">Low-confidence answers</h2>
+                  <span className="font-mono text-[13px] text-muted-foreground">
+                    {analyticsQuery.data.low_confidence_count}
+                  </span>
+                </div>
                 {analyticsQuery.data.low_confidence_questions.length ? (
-                  <ul className="mt-3 border-t border-border">
+                  <ul>
                     {analyticsQuery.data.low_confidence_questions.map((item) => (
                       <li
                         key={item.question}
@@ -139,12 +141,14 @@ export default function UsagePage() {
                       </li>
                     ))}
                   </ul>
-                ) : null}
+                ) : (
+                  <p className="text-[13px] text-muted-foreground">None recorded.</p>
+                )}
               </div>
               <div>
-                <h2 className="mb-2 text-[13px] font-medium">Most cited documents</h2>
+                <h2 className="mb-3 text-[13px] font-medium">Most cited documents</h2>
                 {analyticsQuery.data.most_cited.length ? (
-                  <ul className="border-t border-border">
+                  <ul>
                     {analyticsQuery.data.most_cited.map((item, index) => (
                       <li
                         key={`${item.document_id ?? item.filename}-${index}`}
@@ -174,7 +178,7 @@ export default function UsagePage() {
         ) : null}
         {auditQuery.isLoading ? <RowSkeleton lines={5} /> : null}
         {auditQuery.data?.length ? (
-          <ul className="border-t border-border">
+          <ul>
             {auditQuery.data.map((entry) => (
               <li key={entry.id} className="border-b border-border py-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

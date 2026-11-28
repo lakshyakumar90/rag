@@ -667,27 +667,29 @@ export default function ChatPage() {
             </Dialog>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="chat-project-select" className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-[11px] font-medium text-muted-foreground">
               Project
-            </label>
-            <select
-              id="chat-project-select"
-              className="h-8 rounded-md border border-border bg-background px-2 text-[12px]"
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
+            </span>
+            <Select
+              value={projectId || "__workspace"}
+              onValueChange={(val) => setProjectId(val === "__workspace" ? "" : val)}
             >
-              <option value="">All workspace documents</option>
-              {projectsQuery.data?.map((proj) => (
-                <option key={proj.id} value={proj.id}>
-                  {proj.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="Project scope" className="h-8 w-52 text-[12px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__workspace">All workspace documents</SelectItem>
+                {projectsQuery.data?.map((proj) => (
+                  <SelectItem key={proj.id} value={proj.id}>
+                    {proj.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <CreateProjectDialog
               workspaceId={workspaceId}
               size="sm"
               variant="outline"
-              onCreated={(created) => setProjectId(created.id)}
             />
             {projectOverview.data ? (
               <span className="text-[11px] text-muted-foreground">

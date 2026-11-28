@@ -286,7 +286,7 @@ async def visible_project_document_ids(
     )
     stmt = select(Document.id).where(
         Document.workspace_id == context.workspace.id,
-        Document.project_id == project_id,
+        (Document.project_id == project_id) | (Document.project_id.is_(None)),
     )
     project_doc_ids = list((await session.execute(stmt)).scalars().all())
     if visible is not None:

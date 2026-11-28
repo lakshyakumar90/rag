@@ -14,6 +14,7 @@ class DocumentResponse(BaseModel):
 
     id: uuid.UUID
     workspace_id: uuid.UUID
+    project_id: uuid.UUID | None = None
     uploaded_by: uuid.UUID
     filename: str
     mime_type: str
