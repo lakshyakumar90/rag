@@ -22,4 +22,5 @@ A multilingual embedding profile can improve cross-language vector matching. Key
 - **Calibrated Cross-Encoder Reranking**: Hybrid RRF (`k=60`) candidates are reranked via the self-hosted TEI `BAAI/bge-reranker-v2-m3` service with `RERANK_THRESHOLD=0.35`, and a calibrated cosine + RRF fallback when disabled.
 - **Light GraphRAG (2-Hop CTE)**: Entity triples in `entities` and `entity_edges` expand multi-hop queries via a permission-aware recursive SQL CTE.
 - **RBAC-Safe Redis Cache**: Exact and semantic cache buckets are partitioned by `(workspace_id, auth_scope_hash, doc_filter_hash)` with Redis TTL eviction.
+- **Fast CLI & Grounded Prompting**: Standalone queries skip redundant LLM query-rewrite calls, CLI providers skip extra title-generation subprocesses, Ollama embeddings use `keep_alive: "30m"`, prior `"I don't know"` abstention turns are excluded from prompt history so they do not bias subsequent answers, and CLI prompts label `Previous assistant reply:` separately from user context.
 - See [Production Upgrade (v2)](/docs/upgrade) for full details.

@@ -129,9 +129,20 @@ def build_chat_messages(
         sys_prompt = f"{sys_prompt}\n\n{memory_block}"
     messages = [ChatMessage(role="system", content=sys_prompt)]
     if conversation is not None and conversations is not None:
+        filtered_history = []
         for item in conversations.truncate_history(history):
-            if item.role in ("user", "assistant"):
-                messages.append(ChatMessage(role=item.role, content=item.content))
+            if item.role not in ("user", "assistant"):
+                continue
+            if (
+                item.role == "assistant"
+                and item.content.strip().lower() == "i don't know"
+            ):
+                if filtered_history and filtered_history[-1].role == "user":
+                    filtered_history.pop()
+                continue
+            filtered_history.append(item)
+        for item in filtered_history:
+            messages.append(ChatMessage(role=item.role, content=item.content))
     messages.append(
         ChatMessage(
             role="user",

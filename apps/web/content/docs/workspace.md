@@ -20,6 +20,9 @@ Invite teammates from **Members**. Workspace roles govern administrative capabil
 
 ## v2 Workspace UI Surfaces
 
-- **Split-Screen Citation Viewer & Confidence Badges**: Click any `[n]` citation pill in chat to inspect the PDF page or highlighted Markdown/code passage, and hover over `High / Medium / Low` confidence badges for score breakdowns.
+- **Documents Open, Download & Source Import**: Open any indexed document inline in a new browser tab or download it directly (`GET /api/v1/workspaces/{id}/documents/{doc_id}/file`). Uploads mirror to local disk (`data/storage`) and fall back to chunk reconstruction if object storage is reset.
+- **Projects, Working Context & Weekly Updates**: Create projects in **Projects**, attach documents, approve a project brief, track tasks (`open`, `in_progress`, `blocked`, `done`) and decisions/constraints, and run **Generate Weekly Update** to produce and preview a Markdown status report.
+- **Chat Scoping & Conversation Pinning**: Switch project scope from the Chat header (choosing whether to continue in the current thread or start a new chat when messages already exist) and pin/unpin important conversations in the sidebar.
+- **Split-Screen Citation Viewer & Confidence Badges**: Click any `[n]` citation pill in chat to inspect the PDF page or highlighted Markdown/code passage, and view `High / Medium / Low` confidence badges with score breakdowns.
 - **Retrieval Inspector Drawer**: Click `Inspect` on an assistant message to view rewritten queries, cache hit/miss, latency, and per-chunk dense/lexical/RRF/rerank scores.
-- **Evals & Cognitive Memory**: Access `/workspaces/[id]/evals` and `/workspaces/[id]/memory` directly from the workspace sidebar.
+- **Evals & Cognitive Memory**: Create datasets, inspect all eval cases/questions, and run evaluations in `/workspaces/[id]/evals`; manage semantic, episodic, and procedural memories in `/workspaces/[id]/memory`.
