@@ -384,6 +384,10 @@ export const api = {
       `/api/v1/workspaces/${workspaceId}/evals/datasets/${datasetId}/cases`,
       json(body),
     ),
+  listEvalCases: (workspaceId: string, datasetId: string) =>
+    requestPath<EvalCase[]>(
+      `/api/v1/workspaces/${workspaceId}/evals/datasets/${datasetId}/cases`,
+    ),
   triggerEvalRun: (
     workspaceId: string,
     datasetId: string,

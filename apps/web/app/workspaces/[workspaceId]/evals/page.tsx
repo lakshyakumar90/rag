@@ -9,7 +9,7 @@ import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import { Card } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
-import { CardGridSkeleton } from "../../../../components/ui/skeleton";
+import { CardGridSkeleton, RowSkeleton } from "../../../../components/ui/skeleton";
 import { AccuracyTrendChart, fmtPct } from "../../../../components/evals/accuracy-trend-chart";
 import { EvalCaseBreakdown, EvalRunsTable } from "../../../../components/evals/eval-runs-panel";
 import { api, type EvalRun, type EvalRunDetail } from "../../../../lib/api/client";
@@ -27,6 +27,15 @@ export default function EvalsPage() {
   const datasetsQuery = useQuery({
     queryKey: ["eval-datasets", workspaceId],
     queryFn: () => api.listEvalDatasets(workspaceId),
+  });
+
+  const activeDatasetId = selectedDatasetId || datasetsQuery.data?.[0]?.id || "";
+  const activeDataset = datasetsQuery.data?.find((ds) => ds.id === activeDatasetId);
+
+  const casesQuery = useQuery({
+    queryKey: ["eval-cases", workspaceId, activeDatasetId],
+    queryFn: () => api.listEvalCases(workspaceId, activeDatasetId),
+    enabled: Boolean(activeDatasetId),
   });
 
   const runsQuery = useQuery({
@@ -57,7 +66,7 @@ export default function EvalsPage() {
 
   const addCase = useMutation({
     mutationFn: () =>
-      api.addEvalCase(workspaceId, selectedDatasetId, {
+      api.addEvalCase(workspaceId, activeDatasetId, {
         question: newQuestion.trim(),
         expected_answer: newExpected.trim() || undefined,
       }),
@@ -66,6 +75,9 @@ export default function EvalsPage() {
       setNewExpected("");
       toast.success("Eval case added");
       void queryClient.invalidateQueries({ queryKey: ["eval-datasets", workspaceId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["eval-cases", workspaceId, activeDatasetId],
+      });
     },
     onError: () => toast.error("Failed to add eval case"),
   });
@@ -203,19 +215,22 @@ export default function EvalsPage() {
                 <div
                   key={ds.id}
                   className={`flex items-center justify-between gap-3 px-3.5 py-3 text-sm transition-colors ${
-                    selectedDatasetId === ds.id ? "bg-accent/5" : ""
+                    activeDatasetId === ds.id ? "bg-accent/5" : ""
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedDatasetId(ds.id)}
                     className={`min-w-0 flex-1 text-left ${
-                      selectedDatasetId === ds.id ? "font-semibold text-accent" : ""
+                      activeDatasetId === ds.id ? "font-semibold text-accent" : ""
                     }`}
                   >
                     <p className="truncate">{ds.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {ds.case_count} {ds.case_count === 1 ? "case" : "cases"}
+                      {ds.description ? ` · ${ds.description}` : ""}
+                      {" · "}
+                      {new Date(ds.created_at).toLocaleDateString()}
                     </p>
                   </button>
                   <Button
@@ -234,43 +249,131 @@ export default function EvalsPage() {
         </Card>
 
         <Card className="space-y-4 p-5">
-          <h2 className="text-sm font-semibold">Add Eval Case</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">
+                {activeDataset ? `Dataset: ${activeDataset.name}` : "Eval Cases"}
+              </h2>
+              {activeDataset ? (
+                <p className="text-xs text-muted-foreground">
+                  {activeDataset.case_count}{" "}
+                  {activeDataset.case_count === 1 ? "question" : "questions"} · Created{" "}
+                  {new Date(activeDataset.created_at).toLocaleDateString()}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Create or select a dataset on the left to view and add questions.
+                </p>
+              )}
+            </div>
+            {activeDataset ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={triggerRun.isPending || activeDataset.case_count === 0}
+                onClick={() => triggerRun.mutate(activeDataset.id)}
+              >
+                <Play size={12} className="mr-1" /> Run Eval
+              </Button>
+            ) : null}
+          </div>
+
           <form
             className="space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (selectedDatasetId && newQuestion.trim()) addCase.mutate();
+              if (activeDatasetId && newQuestion.trim()) addCase.mutate();
             }}
           >
             <Input
               value={newQuestion}
               onChange={(e) => setNewQuestion(e.target.value)}
               placeholder={
-                selectedDatasetId
+                activeDatasetId
                   ? "Question to evaluate..."
                   : "Select a dataset on the left first..."
               }
-              disabled={!selectedDatasetId}
+              disabled={!activeDatasetId}
             />
             <Input
               value={newExpected}
               onChange={(e) => setNewExpected(e.target.value)}
               placeholder="Expected answer (optional)"
-              disabled={!selectedDatasetId}
+              disabled={!activeDatasetId}
             />
             <Button
               type="submit"
               size="sm"
-              disabled={!selectedDatasetId || !newQuestion.trim() || addCase.isPending}
+              disabled={!activeDatasetId || !newQuestion.trim() || addCase.isPending}
             >
               Add Case to Selected Dataset
             </Button>
           </form>
+
+          <div className="space-y-2 pt-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              Questions in {activeDataset?.name ?? "selected dataset"}
+            </p>
+            {!activeDatasetId ? (
+              <p className="rounded-xl border border-border p-4 text-xs text-muted-foreground">
+                No dataset selected.
+              </p>
+            ) : casesQuery.isLoading ? (
+              <div className="rounded-xl border border-border p-3">
+                <RowSkeleton lines={3} />
+              </div>
+            ) : (casesQuery.data ?? []).length === 0 ? (
+              <p className="rounded-xl border border-border p-4 text-xs text-muted-foreground">
+                No questions in this dataset yet. Add one above or promote a chat answer with + Eval.
+              </p>
+            ) : (
+              <div className="max-h-80 divide-y divide-border overflow-y-auto rounded-xl border border-border">
+                {(casesQuery.data ?? []).map((item, idx) => (
+                  <div key={item.id} className="space-y-1.5 p-3.5 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <p className="font-medium text-foreground">
+                        <span className="mr-1.5 font-mono text-muted-foreground">
+                          #{idx + 1}
+                        </span>
+                        {item.question}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.source_message_id ? (
+                          <Badge tone="accent">From chat</Badge>
+                        ) : null}
+                        {item.expected_document_ids?.length ? (
+                          <Badge tone="neutral">
+                            {item.expected_document_ids.length} expected doc
+                            {item.expected_document_ids.length === 1 ? "" : "s"}
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                    {item.expected_answer ? (
+                      <p className="text-muted-foreground">
+                        <span className="font-medium text-foreground/80">Expected:</span>{" "}
+                        {item.expected_answer}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] italic text-muted-foreground">
+                        No expected answer provided (evaluated on retrieval, faithfulness, relevancy & citations).
+                      </p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      Added {new Date(item.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </Card>
       </div>
 
       <EvalRunsTable
         runs={runs}
+        datasets={datasetsQuery.data}
         selectedRunId={selectedRunId}
         onSelectRun={setSelectedRunId}
       />
