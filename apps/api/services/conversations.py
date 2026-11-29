@@ -1,5 +1,6 @@
 """Conversation lifecycle, query rewriting, history truncation and titles."""
 
+import re
 import uuid
 
 from sqlalchemy import select
@@ -25,6 +26,14 @@ _TITLE_SYSTEM = (
     "Reply with only the title, without quotes."
 )
 _FALLBACK_TITLE = "New conversation"
+_NEEDS_REWRITE_RE = re.compile(
+    r"\b(it|its|they|them|their|this|that|those|these|he|she|him|her|former|latter|above|previous|same)\b",
+    re.I,
+)
+
+
+def _is_cli_provider(provider: object) -> bool:
+    return type(provider).__module__.startswith("providers.cli")
 
 
 class ConversationService:
@@ -197,7 +206,11 @@ class ConversationService:
     ) -> str:
         """Resolve pronouns/references in a follow-up using recent history."""
         settings = get_settings()
-        if not history or not settings.chat_rewrite_enabled:
+        if (
+            not history
+            or not settings.chat_rewrite_enabled
+            or not _NEEDS_REWRITE_RE.search(query)
+        ):
             return query
         recent = self.truncate_history(history)
         transcript = "\n".join(
@@ -221,7 +234,7 @@ class ConversationService:
 
     async def generate_title(self, query: str, provider: LLMProvider) -> str:
         """Create a short conversation title from the first user message."""
-        if not get_settings().chat_title_enabled:
+        if not get_settings().chat_title_enabled or _is_cli_provider(provider):
             return query.strip()[:60] or _FALLBACK_TITLE
         try:
             completion = await provider.complete(

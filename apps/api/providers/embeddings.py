@@ -71,7 +71,11 @@ class OllamaEmbeddingProvider:
         return (await self.embed_documents([text]))[0]
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
-        payload = {"model": self._settings.ollama_embedding_model, "input": texts}
+        payload = {
+            "model": self._settings.ollama_embedding_model,
+            "input": texts,
+            "keep_alive": "30m",
+        }
         last_error: Exception | None = None
         for attempt in range(1, self._settings.embedding_max_retries + 1):
             try:
