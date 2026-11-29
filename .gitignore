@@ -58,3 +58,4 @@ dist-python/
 .DS_Store
 *.pem
 .env.example.local
+data/
