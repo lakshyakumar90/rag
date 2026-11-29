@@ -5,6 +5,7 @@ import logging
 import os
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Protocol
 
 from sqlalchemy import delete, select
@@ -39,7 +40,57 @@ from services.query_cache import QueryCacheService
 from services.workspaces import WorkspaceContext
 
 _READ_CHUNK = 1024 * 1024
+_MIRROR_ROOT = Path(__file__).resolve().parents[3] / "data" / "storage"
 logger = logging.getLogger(__name__)
+
+
+def _mirror_path(storage_key: str) -> Path | None:
+    rel = Path(storage_key)
+    if rel.is_absolute() or ".." in rel.parts:
+        return None
+    return _MIRROR_ROOT / rel
+
+
+def _render_pdf_from_chunks(title: str, chunks: list[DocumentChunk]) -> bytes:
+    import fitz
+
+    doc = fitz.open()
+    page_w, page_h = 595, 842
+    margin = 48
+    rect = fitz.Rect(margin, margin, page_w - margin, page_h - margin)
+
+    def _add_text_page(header: str, body: str) -> None:
+        remaining = f"{header}\n\n{body}".strip()
+        while remaining:
+            page = doc.new_page(width=page_w, height=page_h)
+            rc = page.insert_textbox(
+                rect,
+                remaining,
+                fontsize=10.5,
+                fontname="helv",
+                align=0,
+            )
+            if rc >= 0:
+                break
+            # Split roughly in half when a chunk overflows one page.
+            split_at = max(200, len(remaining) // 2)
+            chunk_part = remaining[:split_at]
+            remaining = remaining[split_at:].lstrip()
+            page.clean_contents()
+            page.insert_textbox(rect, chunk_part, fontsize=10.5, fontname="helv")
+
+    by_page: dict[int, list[str]] = {}
+    for chunk in chunks:
+        pno = chunk.page_number or 1
+        by_page.setdefault(pno, []).append(chunk.content)
+    for pno in sorted(by_page):
+        header = f"{title} (Page {pno})"
+        _add_text_page(header, "\n\n".join(by_page[pno]))
+
+    if len(doc) == 0:
+        page = doc.new_page(width=page_w, height=page_h)
+        page.insert_textbox(rect, title, fontsize=12, fontname="helv")
+    return doc.tobytes()
 
 
 class DocumentService:
@@ -128,6 +179,14 @@ class DocumentService:
             await self._session.commit()
             raise StorageUnavailableError() from exc
 
+        mirror = _mirror_path(storage_key)
+        if mirror is not None:
+            try:
+                mirror.parent.mkdir(parents=True, exist_ok=True)
+                mirror.write_bytes(data)
+            except OSError as exc:
+                logger.debug("Could not write local storage mirror: %s", exc)
+
         # The row stays pending: the ARQ worker moves it through
         # processing/ready (and records failures).
         try:
@@ -187,7 +246,7 @@ class DocumentService:
             }
         document = Document(
             workspace_id=workspace_id,
-            project_id=project_id,
+            project_id=getattr(payload, "project_id", None),
             uploaded_by=context.user.id,
             filename=f"{title}.md",
             mime_type="text/markdown",
@@ -379,9 +438,49 @@ class DocumentService:
             data = await self._storage.download(
                 str(workspace_id), document.storage_key
             )
+            return DocumentResponse.model_validate(document), data
         except StorageError as exc:
-            raise StorageUnavailableError() from exc
-        return DocumentResponse.model_validate(document), data
+            mirror = _mirror_path(document.storage_key)
+            if mirror is not None and mirror.is_file():
+                data = mirror.read_bytes()
+            else:
+                chunks = list(
+                    (
+                        await self._session.execute(
+                            select(DocumentChunk)
+                            .where(DocumentChunk.document_id == document_id)
+                            .order_by(DocumentChunk.chunk_index.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                if not chunks:
+                    raise StorageUnavailableError() from exc
+                is_pdf = (
+                    document.mime_type == "application/pdf"
+                    or document.filename.lower().endswith(".pdf")
+                )
+                if is_pdf:
+                    data = _render_pdf_from_chunks(document.filename, chunks)
+                else:
+                    data = "\n\n".join(c.content for c in chunks).encode("utf-8")
+                if mirror is not None:
+                    try:
+                        mirror.parent.mkdir(parents=True, exist_ok=True)
+                        mirror.write_bytes(data)
+                    except OSError:
+                        pass
+            try:
+                await self._storage.upload(
+                    str(workspace_id),
+                    document.storage_key,
+                    data,
+                    document.mime_type or "application/octet-stream",
+                )
+            except StorageError:
+                pass
+            return DocumentResponse.model_validate(document), data
 
 
 class ByteStream(Protocol):

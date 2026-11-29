@@ -29,6 +29,20 @@ export default function ProjectDetailPage() {
     status: string;
     current_version: number;
   } | null>(null);
+  const [weeklyMarkdown, setWeeklyMarkdown] = useState<string>("");
+
+  async function loadArtifactMarkdown(artifactId: string) {
+    try {
+      const res = await authFetch(
+        `/workspaces/${workspaceId}/projects/${projectId}/artifacts/${artifactId}/export`,
+      );
+      if (res.ok) {
+        setWeeklyMarkdown(await res.text());
+      }
+    } catch {
+      // Keep banner visible even if markdown fetch fails.
+    }
+  }
 
   const overview = useQuery({
     queryKey: ["project-overview", workspaceId, projectId],
@@ -153,6 +167,9 @@ export default function ProjectDetailPage() {
     },
     onSuccess: (data) => {
       setWeeklyArtifact(data.artifact);
+      if (data.artifact) {
+        void loadArtifactMarkdown(data.artifact.id);
+      }
       toast.success("Weekly update draft generated");
     },
     onError: (err: Error) => toast.error(err.message),
@@ -174,6 +191,7 @@ export default function ProjectDetailPage() {
     },
     onSuccess: (art) => {
       setWeeklyArtifact(art);
+      void loadArtifactMarkdown(art.id);
       toast.success("Weekly update approved");
     },
     onError: (err: Error) => toast.error(err.message),
@@ -233,19 +251,26 @@ export default function ProjectDetailPage() {
           </div>
 
           {weeklyArtifact ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/40 bg-accent/5 p-3 text-[12px]">
-              <span>
-                <strong>{weeklyArtifact.title}</strong> · v{weeklyArtifact.current_version} ·{" "}
-                <Badge>{weeklyArtifact.status}</Badge>
-              </span>
-              {weeklyArtifact.status !== "approved" ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => approveArtifact.mutate(weeklyArtifact.id)}
-                >
-                  Approve Artifact
-                </Button>
+            <div className="space-y-3 rounded-xl border border-accent/40 bg-accent/5 p-4 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  <strong>{weeklyArtifact.title}</strong> · v{weeklyArtifact.current_version} ·{" "}
+                  <Badge>{weeklyArtifact.status}</Badge>
+                </span>
+                {weeklyArtifact.status !== "approved" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => approveArtifact.mutate(weeklyArtifact.id)}
+                  >
+                    Approve Artifact
+                  </Button>
+                ) : null}
+              </div>
+              {weeklyMarkdown ? (
+                <pre className="max-h-96 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-background/80 p-3 font-sans text-[12px] leading-relaxed text-foreground">
+                  {weeklyMarkdown}
+                </pre>
               ) : null}
             </div>
           ) : null}
