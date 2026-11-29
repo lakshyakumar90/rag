@@ -1,68 +1,104 @@
-# Production Upgrade (v2)
+# Production Upgrade (v2) — Guide, Examples & Architecture
 
-The `upgrade` release elevates RAG Workspace from a baseline hybrid-search chatbot into a full-grade, observable, multi-replica knowledge-work system. Every capability below is backed by database migrations, automated tests, and UI surfaces.
+The `upgrade` release turns RAG Workspace from a basic document search chatbot into a complete, observable AI knowledge workspace. Whether you are a developer or a non-technical user, this guide explains **what each feature does, why it exists, and how it works with real examples**.
 
-## Phase 1: Retrieval Accuracy & Ingestion Isolation
+---
 
-### Calibrated Cross-Encoder Reranking & Abstention Gate
-Raw Reciprocal Rank Fusion (`k=60`) peaks at `2/61 ≈ 0.0328`. The upgraded retrieval pipeline (`apps/api/services/retrieval.py`) fixes abstention gating in two ways:
-- **Cross-Encoder Mode (`RERANK_ENABLED=true`)**: Fuses top-20 dense + top-20 lexical candidates via RRF, passes them through the self-hosted HuggingFace TEI reranker (`BAAI/bge-reranker-v2-m3` in `docker-compose.yml`), calibrates scores into `[0, 1]`, and gates `answerable` on `RERANK_THRESHOLD=0.35`.
-- **Fallback Mode**: When reranking is disabled or unreachable, gates on calibrated raw cosine similarity (`RETRIEVAL_COSINE_THRESHOLD=0.25`) or lexical hits combined with a raw RRF floor (`RETRIEVAL_RRF_MIN_SCORE=0.012`).
-- Every `SearchResult` exposes `dense_rank`, `lexical_rank`, `rrf_score`, `rerank_score`, and `retrieval_ms`.
+## Plain-English Guide & Examples
 
-### Contextual Retrieval & Small-to-Big Chunking
-- **Hierarchical Chunking (`CHUNKING_STRATEGY=hierarchical`)**: Splits sections into ~1,000-token parent windows and ~250-token child chunks (`parent_content`, `char_start`, `char_end`).
-- **Contextual Headers (`CONTEXTUAL_RETRIEVAL_ENABLED=true`)**: Generates a 1–2 sentence context header (`context_header`) prepended to each child chunk before embedding and FTS indexing.
-- **Deduplicated Parent Packing**: `core/prompting.py` packs full `parent_content` into `<context>` (deduplicated across sibling children sharing the same parent window) within the 2,000-token budget while preserving exact child `[n]` citations.
+### 1. Projects, Working Context & Weekly Summary
+Instead of mixing every document and chat together, **Projects** let you organize work into focused spaces (for example, a project named `Atlas` for your backend architecture).
 
-### Isolated OCR Queue, Vision Fallback & Multilingual FTS
-- **Queue Isolation**: ARQ workers are split into `ingest-fast` (`FastWorkerSettings`) for TXT/MD/DOCX/text PDFs and `ingest-ocr` (`OcrWorkerSettings`, bounded concurrency + `mem_limit: 2g`) for scanned PDFs.
-- **Vision-LLM Fallback**: `workers/ocr.py` computes Tesseract mean word confidence per page; pages below `OCR_MIN_CONFIDENCE=65.0` fall back to a configured vision-capable model (`OCR_VISION_MODEL`) for Markdown table/chart extraction.
-- **Multilingual FTS + Trigrams**: `document_chunks.search_vector` uses PostgreSQL `'simple'` configuration plus a `pg_trgm` GIN index so non-English text and code identifiers match reliably.
+Inside a project (`/workspaces/[id]/projects/[projectId]`):
+- **Attached Documents**: Scope chat and workflows to only the PDFs, Markdown files, or imported URLs belonging to that project.
+- **Approved Brief**: A short summary of the project's goal. Once approved, it is automatically included in the system prompt when chatting in that project.
+- **Tasks (`open`, `in_progress`, `blocked`, `done`)**: Track what is finished, what is actively being worked on, and what is stuck.
+- **Decisions, Constraints & Open Questions**: Record team agreements (e.g., *"Use Zustand for lightweight UI state"* or *"All background jobs must be idempotent"*). Approved items guide every answer in project chat.
+- **Generate Weekly Update**: Automatically combines all 4 sources into a structured Markdown report (`Accomplishments`, `Approved Decisions`, `Scope Changes`, `Blockers`, `Next Steps`, and `Missing Information`).
 
-## Phase 2: From-Scratch Eval Engine, Live Confidence & CI Gate
+**Example — Generating a Weekly Update for `Atlas`:**
+1. Attach 4 documents (2 PDFs + 2 imported URL guides) to `Atlas`.
+2. Add tasks: mark 2 as `done`, 1 as `blocked` (*"Migrate Socket.IO rooms to Redis adapter"*), and 1 as `in_progress`.
+3. Approve 2 decisions/constraints and ask a few questions in `Atlas` chat (populating project memory).
+4. Click **Generate Weekly Update** — the UI immediately renders the drafted Markdown report with every section filled in and an **Approve Artifact** button.
 
-### From-Scratch Evaluation Engine
-- **Tables**: `eval_datasets`, `eval_cases`, `eval_runs`, `eval_results`.
-- **Pure-Python Retrieval Metrics**: `Recall@K`, `MRR`, and `NDCG@K`.
-- **LLM-as-a-Judge Metrics**: `faithfulness` (atomic claim decomposition & support check), `answer_relevancy`, and `citation_accuracy` (verifying `[n]` markers against cited source chunks) with strict JSON parsing.
-- **REST API**: `/api/v1/workspaces/{workspace_id}/evals/datasets`, `/cases`, `/runs`, `/runs/{run_id}` + async ARQ task `run_eval_suite`.
+---
 
-### Live Answer Confidence & Feedback Flywheel
-- `apps/api/services/confidence.py` computes a multi-signal score combining top rerank/retrieval score, sentence citation coverage ratio, and optional faithfulness verification, persisted on `messages` (`confidence_score`, `confidence_level`, `confidence_breakdown`) and streamed via a `confidence` SSE event.
-- Admins can promote any thumbs-down answer into a regression test case via `POST /api/v1/workspaces/{workspace_id}/messages/{message_id}/promote-to-eval`.
+### 2. Cognitive Memory (Automatic + Selective)
+**Memory** (`/workspaces/[id]/memory`) lets the workspace remember facts, preferences, and rules across conversations without you repeating yourself.
 
-### Threshold-Gated Eval CLI
-Run locally or in CI (`evals/ci/evals.workflow.yml`):
-```bash
-python evals/evaluate.py --fast --markdown \
-  --fail-under-recall 0.80 \
-  --fail-under-faithfulness 0.80 \
-  --fail-under-citation 0.80
-```
+It has **3 tiers**:
+- **Semantic Facts**: Durable facts about your team or stack (e.g., *"Our team uses BullMQ with Redis for background workers."*). If a new fact contradicts an older one (e.g., *"We switched from Redux to Zustand"*), the older memory is marked `superseded` automatically.
+- **Episodic Summaries**: Short `Q: ... | A: ...` summaries captured automatically after substantive chat turns.
+- **Procedural Rules**: Standing instructions (e.g., *"rule: Always include TypeScript examples"*).
 
-## Phase 3: 4-Tier Cognitive Memory & Light GraphRAG
+**How embedding and retrieval work:**
+- **No manual embedding needed**: Whenever a memory is saved (either automatically after chat or manually in the Memory page), the backend automatically generates its vector embedding.
+- **Only relevant memories are loaded**: Chat **never** dumps all memories into every prompt. On each question, it filters to active, non-expired memories in your scope, includes up to **200 tokens** of procedural rules, and ranks semantic/episodic memories by:
+  - `0.55 × vector similarity + 0.20 × confidence + 0.15 × importance + 0.10 × recency`
+  - Only the **top 5** memories (within a **600-token** budget) are injected into an isolated `<memory>` block.
 
-### 4-Tier Cognitive Memory
-- Stored in `workspace_memories` across three persistent tiers (`semantic`, `episodic`, `procedural`) with `active` / `superseded` status and `superseded_by_id` lineage.
-- Async ARQ job `consolidate_turn_memory` reconciles candidate facts with `ADD`, `UPDATE` (superseding prior contradictory facts), `NOOP`, or `INVALIDATE`.
-- Prompting strictly isolates trusted `<memory>` from untrusted `<context>` document chunks so document prompt injections cannot poison workspace memory.
-- Full CRUD API at `/api/v1/workspaces/{workspace_id}/memories`.
+**Example:**
+If you have 50 stored memories (some about HR policies, some about React state, some about BullMQ) and you ask *"How should we configure BullMQ retries?"*, only the BullMQ/Node.js memories are retrieved and injected—HR memories are ignored.
 
-### Lightweight Postgres Knowledge Graph (Light GraphRAG)
-- `entities` and `entity_edges` tables store extracted `(source, relation, target)` triples per document/chunk without operating a separate Neo4j cluster.
-- `services/graph.py` executes a permission-aware 1–2 hop recursive SQL CTE filtered by `DocumentGrant` `allowed_document_ids`, merging graph-linked chunks into hybrid RRF fusion before reranking.
+---
 
-## Phase 4: Multi-Replica Scaling & Research Agent Workflows
+### 3. RAG Evaluation Studio (`/evals`)
+**Evals** lets you test whether your RAG system actually retrieves the right documents and gives faithful answers—before or after you change models, chunking, or prompts.
 
-- **Redis Pub/Sub Stream Cancellation**: `chat:cancel:<stream_id>` cancels active SSE generations across any FastAPI replica.
-- **RBAC-Safe Redis Query Cache**: Exact keys include `(workspace_id, auth_scope_hash, doc_filter_hash, top_k, profile_id, query_hash)` with Redis TTL eviction (`300s`) and partitioned semantic buckets so restricted documents never leak across users.
-- **Trusted Proxy CIDRs & Email Invites**: `TRUSTED_PROXY_CIDRS` protects `X-Forwarded-For` IP rate limiting behind load balancers, and `services/invitations.py` delivers invite links via Resend or SMTP.
-- **Research Mode & Incremental GitHub Sync**: Agent step budget increased to `8` with `decompose_query`, cited `compare_documents`, `self_critique_answer`, and GitHub Compare API incremental sync (`last_synced_commit_sha`).
+- **Golden Dataset**: A named test suite (folder of questions), e.g. `"Architecture QA"`.
+- **Eval Case**: One test question inside a dataset, with optional ground truth:
+  - `Question`: e.g., *"When should we choose Redux Toolkit over Context API?"*
+  - `Expected Answer` *(optional)*: A reference answer for comparison.
+  - `Expected Documents / Chunks` *(optional, captured automatically when you click **`+ Eval`** on a chat message)*: Which documents should be retrieved.
 
-## Phase 5: Product-Grade UI Overhaul
+**What happens when you click Run Eval:**
+1. **Retrieval Metrics**:
+   - **Recall@5**: Did the expected documents appear in the top 5 retrieved chunks?
+   - **MRR & NDCG@5**: Were the right documents ranked near `#1`?
+2. **Answer Quality Metrics**:
+   - **Faithfulness**: Are every claim in the answer actually supported by the retrieved chunks (no hallucination)?
+   - **Answer Relevancy**: Did the answer address the question asked?
+   - **Citation Accuracy**: Do `[1]`, `[2]` citations match the retrieved sources?
 
-- **Split-Screen Citation Viewer** (`components/citation-split-viewer.tsx`): Clicking `[1]`, `[2]` opens a split pane with PDF `#page=N` view, highlighted Markdown/code excerpts, heading breadcrumbs, and per-chunk retrieval scores.
-- **Live Confidence Badges** (`components/confidence-badge.tsx`): Displays `High / Medium / Low` confidence pills with breakdown popovers on every assistant message.
-- **Retrieval Inspector Drawer** (`components/retrieval-inspector-drawer.tsx`): Shows rewritten query, cache hit/miss, rerank status, latency, and per-chunk dense/lexical/RRF/rerank scores.
-- **Evals Dashboard** (`/workspaces/[id]/evals`) and **Memory Manager** (`/workspaces/[id]/memory`) linked directly in the workspace sidebar.
+**Example:**
+Click **`+ Eval`** on a great (or bad) answer in Chat to promote it into `"Architecture QA"`, open `/evals`, select `"Architecture QA"` to inspect all questions inside it, and click **Run Eval**. You get a per-run trend chart, KPI cards, and a per-question Pass/Fail breakdown.
+
+---
+
+### 4. Grounded Chat, Confidence, Citations & Pinning
+- **Split-Screen Citation Viewer**: Click any `[1]` or `[2]` pill under an answer to open the exact PDF page or highlighted Markdown excerpt side-by-side.
+- **Confidence Badges (`High` / `Medium` / `Low`)**: Combines retrieval score, citation coverage, and faithfulness checks so you know at a glance how well-grounded an answer is.
+- **Retrieval Inspector (`Inspect`)**: Shows the rewritten query, cache hit/miss, retrieval latency, and per-chunk dense/lexical/RRF/rerank scores.
+- **Project Switching & Pinning**: Switching projects in Chat when a thread already has messages opens a confirmation dialog (**Continue in this chat** vs **Open in a new chat**). Important threads can be pinned to the top of the sidebar.
+- **CLI & BYOK Providers**: Supports API keys (OpenAI, Anthropic, OpenAI-compatible), local Ollama, and local host CLIs (**OpenCode CLI**, **Codex CLI**, **Claude Code CLI**). Standalone questions skip unnecessary CLI query-rewrite/title subprocesses for fast responses.
+
+---
+
+### 5. Documents, URL Import & Storage Resilience
+- Upload PDF, DOCX, TXT, Markdown, or Notion ZIP files, or import public **URLs** and **GitHub repositories**.
+- Open any document inline in a new browser tab or download it directly. Uploaded files are stored in S3-compatible storage, mirrored to `data/storage`, and automatically reconstructed from indexed chunks if ephemeral dev storage is reset.
+
+---
+
+## Technical Architecture & Phases
+
+### Phase 1: Retrieval Accuracy & Ingestion Isolation
+- **Calibrated Cross-Encoder Reranking (`apps/api/services/retrieval.py`)**: Fuses top-20 dense + top-20 lexical candidates via RRF (`k=60`), optionally reranks via HuggingFace TEI (`BAAI/bge-reranker-v2-m3`, `RERANK_THRESHOLD=0.35`), and falls back to calibrated cosine + RRF gating (`RETRIEVAL_COSINE_THRESHOLD=0.25`, `RETRIEVAL_RRF_MIN_SCORE=0.012`).
+- **Contextual Retrieval & Small-to-Big Chunking**: Hierarchical parent (~1,000 tokens) and child (~250 tokens) chunks with `context_header` prepended before embedding and FTS indexing.
+- **Isolated OCR Queue & Multilingual FTS**: Dedicated `ingest-ocr` worker for scanned PDFs with vision-LLM fallback (`OCR_MIN_CONFIDENCE=65.0`), plus PostgreSQL `'simple'` FTS + `pg_trgm` GIN indexing.
+
+### Phase 2: From-Scratch Eval Engine, Live Confidence & CI Gate
+- Tables: `eval_datasets`, `eval_cases`, `eval_runs`, `eval_results`.
+- REST API: `/api/v1/workspaces/{workspace_id}/evals/datasets`, `/cases`, `/runs`, `/runs/{run_id}` + async ARQ task `run_eval_suite`.
+- Threshold-gated CLI (`evals/evaluate.py --fast --markdown --fail-under-recall 0.80 --fail-under-faithfulness 0.80 --fail-under-citation 0.80`).
+
+### Phase 3: 4-Tier Cognitive Memory & Light GraphRAG
+- `workspace_memories` table (`semantic`, `episodic`, `procedural`, `active`/`superseded` lineage) + `consolidate_turn_memory` worker.
+- `entities` and `entity_edges` tables for permission-aware 1–2 hop recursive CTE GraphRAG merged into hybrid RRF fusion.
+
+### Phase 4: Multi-Replica Scaling & Research Agent Workflows
+- Redis Pub/Sub stream cancellation (`chat:cancel:<stream_id>`), RBAC-safe Redis query cache, `TRUSTED_PROXY_CIDRS`, email invitations, and 8-step Research Agent mode.
+
+### Phase 5: Product-Grade UI Overhaul
+- Split-screen citation viewer, live confidence badges, retrieval inspector drawer, Projects + Weekly Update workflow UI, full-width Usage & Analytics, Evals Studio with dataset case viewer, and Memory Manager.
